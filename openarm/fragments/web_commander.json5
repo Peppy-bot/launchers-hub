@@ -43,6 +43,12 @@
             observed_right_arm: "backbone_inst/right_arm",
             observed_left_gripper: "backbone_inst/left_gripper",
             observed_right_gripper: "backbone_inst/right_gripper",
+            // The velocity loop of the robot's mobile base and the lift that
+            // carries its arms, on a robot that has them: an OpenArm stands
+            // on neither, so the panel shows no drive and no lift controls.
+            base: { vacant: "the robot has no mobile base: the panel shows no drive controls" },
+            lift_state: { vacant: "the arms ride no lift: the panel shows no lift controls" },
+            lift_motion: { vacant: "the arms ride no lift: the panel shows no lift controls" },
             // Per-motor health and operator alerts come from real drivers,
             // so physical.json5 adds those bindings under the robot.
           },

@@ -1670,6 +1670,23 @@ class CombinationsTests(unittest.TestCase):
                     self.assertEqual([a for a in robot_option(document, robot)["adjustments"]
                                       if a["target"] == "commander_inst" and "recorder" in a.get("add_links", {})], [])
 
+    def test_the_panel_and_the_planners_stand_a_base_and_a_lift_vacant(self):
+        root = Path(__file__).resolve().parents[2]
+        # The panel drives a mobile base and steps a lift, and a motion
+        # planner holds a lift where it stands, on a robot that has them. An
+        # OpenArm and an SO-101 stand on neither, so the shared files write
+        # each of those slots vacant, with the reason the node reports.
+        for path, instance_id, slots in [
+            ("openarm/fragments/web_commander.json5", "commander_inst", ["base", "lift_state", "lift_motion"]),
+            ("openarm/fragments/motion_planner.json5", "planner_inst", ["lift_state"]),
+            ("so101/fragments/motion_planner.json5", "planner_inst", ["lift_state"]),
+        ]:
+            links = instance_of(combinations.load_json5(root / path, path), instance_id)["links"]
+            for slot in slots:
+                with self.subTest(path=path, slot=slot):
+                    self.assertEqual(set(links[slot]), {"vacant"})
+                    self.assertTrue(links[slot]["vacant"].strip())
+
     def test_a_simulated_robot_reads_the_simulations_clock_everywhere(self):
         root = Path(__file__).resolve().parents[2]
         # A robot writes nothing onto the server, and a simulated one declares

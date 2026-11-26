@@ -156,13 +156,17 @@
     },
     {
       // The three episode viewpoints as one rig, rendered by the simulation
-      // for this robot. A rendered rig costs the simulation a frame budget,
-      // so the robot starts without one: `cameras_sim` on a copy turns it on,
-      // and `camera_rig=none` turns it off where a launcher's entry selects
-      // it. The simulations carry camera mounts on the v2 model alone, so
-      // the rule below refuses a rendered rig on a v1.
+      // for this robot: the wrist cameras its arms carry, then the chest
+      // camera. A rendered rig costs the simulation a frame budget, so the
+      // robot starts without one: `cameras_sim` on a copy turns it on, and
+      // `camera_rig=none` turns it off where a launcher's entry selects it.
+      // The simulations carry camera mounts on the v2 model alone, so the
+      // rule below refuses a rendered rig on a v1.
       name: "camera_rig",
-      options: { none: "../../common/fragments/none.json5", cameras_sim: "cameras_sim.json5" },
+      options: {
+        none: "../../common/fragments/none.json5",
+        cameras_sim: { fragments: ["wrist_cameras_sim.json5", "cameras_sim.json5"] },
+      },
     },
     {
       name: "brain", cardinality: "zero_or_one", provides: ["brain_inst"],
@@ -205,7 +209,7 @@
     // about 75 states a second, the backbone's control loop runs up to 80 ms
     // late while it plans, and the state stream of one arm can go silent for
     // up to half a second while the machine is loaded: at 8 a limb goes stale
-    // after 500 ms of silence, the most the backbone takes, not 40, so such
+    // after 500 ms of silence, the most the backbone takes, so such
     // a gap does not fail the move in flight.
     { target: "backbone_inst", when: { simulation: "waldo" },
       set_arguments: { follower_state_rate_hz: 8 } },

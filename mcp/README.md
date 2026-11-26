@@ -53,7 +53,8 @@ Each endpoint comes from an axis of the file that owns what it publishes:
   [vlm_router_brain](../openarm/fragments/vlm_router_brain.json5)) whenever
   it runs; and the cameras of the rig
   ([cameras](../openarm/fragments/cameras.json5),
-  [cameras_sim](../openarm/fragments/cameras_sim.json5)) whenever it runs,
+  [cameras_sim](../openarm/fragments/cameras_sim.json5) with
+  [wrist_cameras_sim](../openarm/fragments/wrist_cameras_sim.json5)) whenever it runs,
   so a robot without a rig is listed with no camera. An OpenArm backbone's
   `robot.describe_workspace` and `robot.check_positions` judge what the
   chest camera sees from that camera's geometry: a v2's file binds its

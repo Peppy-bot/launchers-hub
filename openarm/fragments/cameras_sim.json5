@@ -1,14 +1,16 @@
 // The rendered counterpart of cameras.json5: the same three episode
 // viewpoints and the same instance ids, so a simulated session records the
 // dataset image keys a real one does (observation.images.wrist_left /
-// wrist_right / chest, plus chest_depth). The frames come from the
-// simulation, so there are no device paths and no udev rule here; each
-// relay pairs into the simulation's slot for its kind of camera,
-// rgb_cameras or rgbd_cameras, and presents the rgb_camera / rgbd_camera
-// contract exactly as the uvc and zed nodes do, and describes its device
-// through camera_profile, which they do not. Each slot holds any number of pairs: the
-// simulation tells a pair's robot by its copy and its camera by the
-// relay's name in that copy, the instance id written here.
+// wrist_right / chest, plus chest_depth). The rig is two files, which the
+// robot's camera_rig option names in this order: wrist_cameras_sim.json5,
+// the wrist cameras the arms carry, and this file, the chest camera. The
+// frames come from the simulation, so there are no device paths and no udev
+// rule here; each relay pairs into the simulation's slot for its kind of
+// camera, rgb_cameras or rgbd_cameras, and presents the rgb_camera /
+// rgbd_camera contract exactly as the uvc and zed nodes do, and describes
+// its device through camera_profile, which they do not. Each slot holds any
+// number of pairs: the simulation tells a pair's robot by its copy and its
+// camera by the relay's name in that copy, the instance id written here.
 //
 // Each relay also holds a control slot for the simulation's camera
 // response model (sim_camera_control), which forwards the controls a
@@ -37,27 +39,6 @@
 
   deployments: [
     {
-      // Wrist cameras: the simulation renders one Arducam viewpoint per
-      // gripper and each relay republishes it.
-      source: { name: "sim_rgb_camera", tag: "v1" },
-      instances: [
-        { instance_id: "wrist_left",
-          links: {
-            simulation: "simulation_inst/rgb_cameras",
-            control: { vacant: "this simulation has no camera response model; every camera control refuses" },
-            sensor_mounts: "init_inst",
-          },
-          framework: { clock: "simulation" } },
-        { instance_id: "wrist_right",
-          links: {
-            simulation: "simulation_inst/rgb_cameras",
-            control: { vacant: "this simulation has no camera response model; every camera control refuses" },
-            sensor_mounts: "init_inst",
-          },
-          framework: { clock: "simulation" } },
-      ],
-    },
-    {
       // Chest camera: the ZED Mini viewpoint as an rgbd producer, color and
       // depth aligned because both come from one rendered camera. Stream
       // geometry and the depth floor live with the simulation's
@@ -78,9 +59,7 @@
 
   adjustments: [
     // Waldo models each rendered camera's response after the real device,
-    // so the relays forward their controls to it.
-    { target: "wrist_left",  when: { simulation: "waldo" }, set_links: { control: "simulation_inst" } },
-    { target: "wrist_right", when: { simulation: "waldo" }, set_links: { control: "simulation_inst" } },
-    { target: "chest",       when: { simulation: "waldo" }, set_links: { control: "simulation_inst" } },
+    // so the relay forwards its controls to it.
+    { target: "chest", when: { simulation: "waldo" }, set_links: { control: "simulation_inst" } },
   ],
 }

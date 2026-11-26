@@ -372,6 +372,22 @@ def option_file(declaring, option_path):
     return combinations.load_json5(path, path.relative_to(root).as_posix())
 
 
+def rig_files(robot_path, rig):
+    """The fragments the option `rig` of the camera_rig axis of the robot
+    file at `robot_path` names, in its order."""
+    root = Path(__file__).resolve().parents[2]
+    robot = combinations.load_json5(root / robot_path, robot_path)
+    spec = axis_of(robot, "camera_rig")["options"][rig]
+    return [option_file(robot_path, part) for part in combinations.fragment_parts(spec, robot_path)]
+
+
+def rig_relays(robot_path, rig):
+    """The instance ids the rig `rig` of the robot file at `robot_path`
+    deploys, in the order of its files and their deployments."""
+    return [instance["instance_id"] for fragment in rig_files(robot_path, rig)
+            for deployment in fragment["deployments"] for instance in deployment["instances"]]
+
+
 def instance_of(document, instance_id):
     return next(instance for deployment in document["deployments"] if "source" in deployment
                 for instance in deployment["instances"] if instance["instance_id"] == instance_id)
@@ -481,7 +497,7 @@ class FragmentInventoryTests(unittest.TestCase):
             ("openarm/fragments", {"ai_brain_vla.json5", "cameras.json5", "cameras_sim.json5",
                                    "ker_commander.json5", "lerobot_recorder.json5", "motion_planner.json5",
                                    "openarm.json5", "openarm_sim.json5", "vlm_router_brain.json5",
-                                   "web_commander.json5"}),
+                                   "web_commander.json5", "wrist_cameras_sim.json5"}),
             ("so101/fragments", {"cameras.json5", "cameras_sim.json5", "lerobot_recorder.json5",
                                  "motion_planner.json5", "so101.json5", "so101_leader.json5",
                                  "so101_sim.json5"}),
@@ -1996,8 +2012,7 @@ class CombinationsTests(unittest.TestCase):
             for robot in limbed(robots):
                 with self.subTest(path=path, robot=robot):
                     rig = "cameras" if path == "physical.json5" else "cameras_sim"
-                    relays = [instance["instance_id"] for deployment in option_file(ROBOT_FILES[robot], f"{rig}.json5")["deployments"]
-                              for instance in deployment["instances"]]
+                    relays = rig_relays(ROBOT_FILES[robot], rig)
                     filmed, = [a for a in robot_option(document, robot)["adjustments"]
                                if a["target"] == "recorder_inst" and a.get("when") == {"camera_rig": rig}]
                     color = relays[:-1] if family_of(robot) == "openarm" else relays
@@ -2683,28 +2698,33 @@ class CombinationsTests(unittest.TestCase):
         ]:
             with self.subTest(path=path):
                 robot = combinations.load_json5(root / path, path)
+                # The rig's last file is the option's own, cameras_sim.json5.
                 rig_axis = axis_of(robot, "camera_rig")
-                self.assertEqual(rig_axis["options"]["cameras_sim"], "cameras_sim.json5")
-                rig = option_file(path, "cameras_sim.json5")
-                relays = [instance for deployment in rig["deployments"] for instance in deployment["instances"]]
+                self.assertEqual(combinations.fragment_parts(rig_axis["options"]["cameras_sim"], path)[-1],
+                                 "cameras_sim.json5")
+                rigs = rig_files(path, "cameras_sim")
+                relays = [instance for rig in rigs for deployment in rig["deployments"]
+                          for instance in deployment["instances"]]
                 self.assertEqual([relay["instance_id"] for relay in relays], list(cameras))
                 # Each relay pairs into the simulation's slot for its kind
                 # of camera, which holds every robot's pairs and knows the
                 # camera by the relay's id, reads its camera's frame from the
                 # initializer's sensor_mounts by that id, and writes its
                 # control slot vacant; Waldo, the one simulation with a camera
-                # response model, binds it, by the rig's own write on its
-                # relays.
+                # response model, binds it, by the write of the file that
+                # deploys the relay.
                 for relay in relays:
                     self.assertEqual(relay["links"]["simulation"], f"simulation_inst/{cameras[relay['instance_id']]}")
                     self.assertEqual(relay["links"]["sensor_mounts"], "init_inst")
                     self.assertEqual(set(relay["links"]["control"]), {"vacant"})
                     self.assertTrue(relay["links"]["control"]["vacant"].strip())
                     self.assertEqual(relay["framework"], {"clock": "simulation"})
-                self.assertEqual(rig["adjustments"], [
-                    {"target": target, "when": {"simulation": "waldo"}, "set_links": {"control": "simulation_inst"}}
-                    for target in cameras
-                ])
+                for rig in rigs:
+                    self.assertEqual(rig["adjustments"], [
+                        {"target": instance["instance_id"], "when": {"simulation": "waldo"},
+                         "set_links": {"control": "simulation_inst"}}
+                        for deployment in rig["deployments"] for instance in deployment["instances"]
+                    ])
                 # The browser scene commander's camera panel reads the
                 # cameras from the simulation, so the rig links nothing into
                 # the stack and a copy with a rig joins and leaves beside a

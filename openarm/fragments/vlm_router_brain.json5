@@ -41,8 +41,9 @@
             // reports the grippers, under the names limb_motion addresses
             // them by.
             limbs: "left_arm:left_gripper,right_arm:right_gripper",
-            // The camera the brain looks through: the chest camera, fixed
-            // to the torso, as the initializer's sensor_mounts names it.
+            // The camera the brain looks through: an OpenArm's chest camera,
+            // fixed to the torso, as the initializer's sensor_mounts names it.
+            // botshare's platform's launcher option names its head camera.
             camera_name: "chest",
             // Two limb_states periods: the worst wait measured in Waldo, plus one dropped sample.
             lookup_timeout_s: 0.1,
@@ -62,14 +63,15 @@
             // like limb_motion.
             limb_state: "backbone_inst",
             // The camera the brain looks through, optional on the node: the
-            // rig that renders it binds the chest camera here
-            // (cameras_sim.json5); without a rig the brain refuses both
-            // searches with "no perception source" and serves the rest.
-            camera: { vacant: "select a camera rig, cameras or cameras_sim, to give the brain the chest camera" },
+            // launcher binds the rig's camera here, an OpenArm's chest camera
+            // (cameras_sim.json5) or the platform's head camera; without a rig
+            // the brain refuses both searches with "no perception source" and
+            // serves the rest.
+            camera: { vacant: "select a camera rig, cameras or cameras_sim, to give the brain the camera it looks through" },
             // Where that camera's pixels point, from the same camera: the
             // rig binds it beside `camera`. Vacant, no pixel can become a
             // position and both searches are refused naming the slot.
-            geometry: { vacant: "select a camera rig, cameras or cameras_sim, to give the brain the chest camera's geometry" },
+            geometry: { vacant: "select a camera rig, cameras or cameras_sim, to give the brain the geometry of the camera it looks through" },
             // The robot frame and the camera's frame, from the robot's model.
             sensor_mounts: "init_inst",
             // Where the camera stands at the time of each picture.

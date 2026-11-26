@@ -1,0 +1,38 @@
+// botshare's platform's head camera, the ZED Mini of an OpenArm's chest on
+// the carriage of the platform's lift, rendered by the simulation as an rgbd
+// producer, color and depth aligned because both come from one rendered
+// camera. The relay pairs into the simulation's rgbd_cameras slot, presents
+// the rgbd_camera contract, describes the camera through camera_profile and
+// names in every picture the camera's frame, which the initializer's
+// sensor_mounts gives for the relay's instance id; the lift carries that
+// frame, so the robot's tree places each picture where the lift stood when
+// the camera took it. Its control slot binds Waldo's camera response model,
+// as every rendered relay's does (cameras_sim.json5).
+//
+// The platform's camera_rig option names this file between the arms' wrist
+// cameras (openarm/fragments/wrist_cameras_sim.json5) and the base's camera
+// (cameras_sim.json5). The simulation renders the camera where the
+// botshare_openarm_v2 model's description places it on the carriage.
+{
+  peppy_schema: "launcher_fragment/v1",
+
+  deployments: [
+    {
+      source: { name: "sim_rgbd_camera", tag: "v1" },
+      instances: [
+        { instance_id: "head_camera",
+          links: {
+            simulation: "simulation_inst/rgbd_cameras",
+            control: { vacant: "this simulation has no camera response model; every camera control refuses" },
+            sensor_mounts: "init_inst",
+          },
+          framework: { clock: "simulation" } },
+      ],
+    },
+  ],
+
+  adjustments: [
+    // Waldo implements the camera response model: the relay binds it there.
+    { target: "head_camera", when: { simulation: "waldo" }, set_links: { control: "simulation_inst" } },
+  ],
+}

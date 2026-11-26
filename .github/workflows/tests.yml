@@ -289,9 +289,10 @@ jobs:
     # planner's own work; the trees are a few tens of megabytes between them.
     # A change to a fragment that every launcher holds resolves every
     # combination twice, here and on the base tree: 61 s for one pass of 21,143
-    # combinations, so about 2 minutes. A launcher has 8,192 combinations at
-    # most, which `peppy repo index --check` and the planner hold it to, so
-    # one more launcher adds less than half a minute to a pass.
+    # combinations, so about 3 minutes for the 32,683 the repository holds. A
+    # launcher has 16,384 combinations at most, which the planner holds it to,
+    # and `peppy repo index --check` holds peppy's count of it to 8,192, so
+    # one more launcher adds less than a minute to a pass.
     #
     # In the last 30 days the job ran for 2.2 minutes at the 90th percentile
     # and 2.5 at most, so 10 minutes hold a cold clone of every hub and a

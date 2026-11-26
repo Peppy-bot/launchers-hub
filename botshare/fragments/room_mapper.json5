@@ -7,10 +7,11 @@
 // transform server.
 //
 // This file writes only the instance it deploys: the mapper axis of
-// botshare_sim.json5 selects it. That robot file supplies init_inst,
-// backbone_inst, transforms_inst and, on its lidar_rig axis, the lidar, and
-// adds the mapper to the publishers of the robot's tree; the launcher that
-// selects the robot lists room_map's tools on the robots' MCP endpoint.
+// botshare_openarm_sim.json5, the platform, selects it. That robot file
+// supplies init_inst, backbone_inst, transforms_inst and, on its lidar_rig
+// axis, the lidar, and adds the mapper to the publishers of the robot's
+// tree; the launcher that selects the robot lists room_map's tools on the
+// robots' MCP endpoint.
 {
   peppy_schema: "launcher_fragment/v1",
 

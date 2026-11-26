@@ -40,10 +40,13 @@ Each endpoint comes from an axis of the file that owns what it publishes:
   sensor mounts, its transform server for the lookups in its tree of frames;
   on an arm robot its backbone for its limb state, its moves, where its
   design lets it work and, on an OpenArm, its collision readout, and its
-  drivers on the physical robots for their motor health and alerts; on a
-  mobile base its backbone for its base state and its moves, and its
-  navigator ([base_navigator](../botshare/fragments/base_navigator.json5))
-  for its tools whenever it runs;
+  drivers on the physical robots for their motor health and alerts; on
+  botshare's platform
+  ([botshare_openarm_sim](../botshare/fragments/botshare_openarm_sim.json5)),
+  whose arms ride a lift on its base, its one backbone for its arms', its
+  base's and its lift's state and moves, and its navigator
+  ([base_navigator](../botshare/fragments/base_navigator.json5)) for its
+  tools whenever it runs;
   so every robot of the stack is listed with what it is, how it stands and
   how a model moves it, under any commander; its
   recorder ([openarm](../openarm/fragments/lerobot_recorder.json5),
@@ -67,7 +70,7 @@ Each endpoint comes from an axis of the file that owns what it publishes:
   listed when the join returns and gone when the remove returns. `--with robot_control=none` launches
   `simulation_mcp` without it, and a rig whose only consumer is the
   endpoint is refused wherever the endpoint is off, with its reason.
-- **The framework's endpoint** comes with the robots' endpoint, on the `robot_control` option of every launcher with robots ([fragments/framework_controls.json5](fragments/framework_controls.json5)), so `--with robot_control=none` switches both off on `simulation_mcp`. Its two targets, `stack` and `fleet`, are daemon targets: the peppy daemon that started the server serves them and no node implements them, so the server takes no link, and it runs on the coordinator. The fragment gives the `fleet` target its scope, `list` and `halt`, the members that `fleet.list` and `fleet.halt` call, so a client of every launcher with robots can halt the stack, and no MCP client clears a halt: the server serves no `fleet.clear_halt`, and the operator clears the halt with `peppy fleet clear-halt`. `physical`, `openarm_simulation`, `so101_simulation` and `botshare_simulation` give the `stack` target the vacant scope, with the reason: their robots join from the command line, so their endpoint serves no `stack` tool. `simulation_mcp` gives the `stack` target its scope with a top-level `set_daemon_scopes` adjustment on `framework_controls_inst`: the robot options a client can add, `openarm_sim`, `so101_sim` and `botshare_sim`, each with its `model`, the model its robot initializer names (`openarm_v2`, `so101`, `botshare_base`), and with one line that says what the robot is and how it stands, and `max_copies`, the most robots of these options on the stack, four. No option offers a feature: a robot comes up as the entry of its option selects it, so every OpenArm has its brain ([The brain of each OpenArm](#the-brain-of-each-openarm)), which the line of `openarm_sim` says. No description in the scope names a model id: only the `model` of an option does. The CI fails a scope whose `model` is not the model that a plain join of the option adds. Every robot it adds is listed on the robots' endpoint, so the framework's endpoint comes with that endpoint alone, under Waldo, MuJoCo and Isaac Sim alike, and needs no constraint.
+- **The framework's endpoint** comes with the robots' endpoint, on the `robot_control` option of every launcher with robots ([fragments/framework_controls.json5](fragments/framework_controls.json5)), so `--with robot_control=none` switches both off on `simulation_mcp`. Its two targets, `stack` and `fleet`, are daemon targets: the peppy daemon that started the server serves them and no node implements them, so the server takes no link, and it runs on the coordinator. The fragment gives the `fleet` target its scope, `list` and `halt`, the members that `fleet.list` and `fleet.halt` call, so a client of every launcher with robots can halt the stack, and no MCP client clears a halt: the server serves no `fleet.clear_halt`, and the operator clears the halt with `peppy fleet clear-halt`. `physical`, `openarm_simulation`, `so101_simulation` and `botshare_openarm_simulation` give the `stack` target the vacant scope, with the reason: their robots join from the command line, so their endpoint serves no `stack` tool. `simulation_mcp` gives the `stack` target its scope with a top-level `set_daemon_scopes` adjustment on `framework_controls_inst`: the robot options a client can add, `openarm_sim` and `so101_sim`, each with its `model`, the model its robot initializer names (`openarm_v2`, `so101`), and with one line that says what the robot is and how it stands, and `max_copies`, the most robots of these options on the stack, four. No option offers a feature: a robot comes up as the entry of its option selects it, so every OpenArm has its brain ([The brain of each OpenArm](#the-brain-of-each-openarm)), which the line of `openarm_sim` says. No description in the scope names a model id: only the `model` of an option does. The CI fails a scope whose `model` is not the model that a plain join of the option adds. Every robot it adds is listed on the robots' endpoint, so the framework's endpoint comes with that endpoint alone, under Waldo, MuJoCo and Isaac Sim alike, and needs no constraint.
 - **The simulated world's endpoint** is the `world_control` axis of
   `simulation_mcp` ([fragments/world_control.json5](fragments/world_control.json5)),
   deployed by the file, with a `none` option that switches it off. It binds
@@ -129,9 +132,8 @@ document tells a model to expect.
 ## simulation_mcp
 
 [simulation_mcp.json5](simulation_mcp.json5) is `openarm_simulation` with
-the botshare base of `botshare_simulation` beside its robots, the four
-endpoints and the stack's headset deployed and every robot driven over MCP
-and from the headset by default. It lists no robot, so its bare launch is
+the four endpoints and the stack's headset deployed and every robot driven
+over MCP and from the headset by default. It lists no robot, so its bare launch is
 Waldo, the headset and the four endpoints alone, and each robot entry states
 the rendered rig for every copy of its option and no commander of its own
 (`robot_commander` `none`), so every robot named on the command line, at
@@ -153,8 +155,8 @@ client and the headset share the robots through the robot leases. A squeeze
 takes the lease of the robot and stops the moves in flight on it, so a
 client's move in flight ends cancelled. While the headset holds a robot, the
 stack refuses a client's move on it with the failure kind `leased`, naming
-the headset; the headset releases the lease after the last release burst,
-of a hand or of the base, once no posture move of its own runs.
+the headset; the headset releases the lease after the last release burst
+of a hand, once no posture move of its own runs.
 
 ### The brain of each OpenArm
 
@@ -263,11 +265,10 @@ The bare launch stands no robot, and a client adds one on the framework's
 endpoint, then stands it at a work surface on the simulated world's:
 
 1. `stack.list` reports the robot options the stack can add, under
-   `options`: `openarm_sim`, `so101_sim` and `botshare_sim`, each
-   with its `model`, of which
+   `options`: `openarm_sim` and `so101_sim`, each with its `model`, of which
    `scene.preview_asset` on the simulated world's endpoint shows a picture
    as `robot/<model>`, the line of the scope that says what the robot is and
-   how it stands, and its `features`, none on any option. It reports the
+   how it stands, and its `features`, none on either option. It reports the
    machines a robot can run on: `this_core_node`, the machine of this stack, and
    `core_nodes`, that machine and every live machine of the federation, read
    again on every call. It also reports the robots of these options on the
@@ -309,7 +310,7 @@ endpoint, then stands it at a work surface on the simulated world's:
    a launch named or `peppy stack join` added included.
 
 The launch of `simulation_mcp` builds on its machine the nodes of each
-robot option of the scope before it starts the stack: `botshare_backbone`, `openarm_backbone`,
+robot option of the scope before it starts the stack: `openarm_backbone`,
 `robot_initializer`, `sim_rgb_camera`, `sim_rgbd_camera`, `so101_backbone`
 and the OpenArm's brain `vlm_router_brain`. It starts none of them, and `peppy stack list`
 shows them `Ready` with no instance. So the first launch after a peppy
@@ -371,8 +372,7 @@ and the server sends `resources/list_changed` when a join or a removal
 changes the list.
 
 A `--with` word on a join wins on its own axis and the entry's other axes
-stay selected, so the rendered rig runs for every v2, SO-101 and mobile
-base: `--with
+stay selected, so the rendered rig runs for every v2 and SO-101: `--with
 web_commander` puts that robot under its own browser panel, which the
 headset does not drive, and `--with web_commander,lerobot_recorder` is the
 browser panel with the recorder filming. `--join openarm_sim:alpha --with
@@ -383,8 +383,7 @@ under the browser panel with the recorder filming its rig:
 robots'. A robot joined onto it needs
 words that give its rig a consumer and its recorder a trigger, such as
 `--with web_commander,lerobot_recorder`. An OpenArm with its rig adds three
-rendered cameras to the simulation, an SO-101 one, `wrist`, and a mobile
-base one, `base_camera`.
+rendered cameras to the simulation and an SO-101 one, `wrist`.
 
 The simulated world's endpoint binds the simulation, not a robot, so it
 lists and places every robot whatever its commander and its model:
@@ -553,12 +552,12 @@ peppy stack launch simulation_mcp --join openarm_sim:alpha --with web_scene_comm
 peppy stack launch simulation_mcp --join openarm_sim:alpha --with mujoco,world_control=none
 peppy stack launch openarm_simulation --with robot_control,alpha.cameras_sim
 peppy stack launch so101_simulation --with robot_control,alpha.cameras_sim
-peppy stack launch botshare_simulation --with robot_control,alpha.cameras_sim
+peppy stack launch botshare_openarm_simulation --with robot_control,alpha.cameras_sim
 peppy stack launch physical --with robot_control
 peppy stack join openarm:alpha --with openarm_v2,cameras,motion_planner
 ```
 
-The first is the browser scene commander on Waldo with `alpha` under the browser panel: the scene panel, the lighting, daylight and materials panels the scene commander binds to Waldo, and no MCP endpoint. The second is this launcher's four endpoints, the headset and `alpha`, named at launch, with no browser panel. The third adds the browser scene commander beside them, and with the rendered rig running its page carries the camera panel too, listing the same three relays the robots' endpoint serves. The fourth is the robots', the framework's and the workflows' endpoints, under MuJoCo. The fifth is the same robot on the `openarm_simulation` launcher, selected by launch words and under its browser panel: the robots' endpoint and the fleet and the halt of the framework's, since the simulated world's axis, the robots that the framework's endpoint adds and the deployed headset are this launcher's. The sixth is a simulated SO-101 on its own launcher, its arm and wrist camera on the robots' endpoint. The seventh is the simulated botshare base on its own launcher, its moves, odometry, stop and depth camera on the robots' endpoint. The last two are the real robot, the robots' endpoint with the three physical cameras behind it, the fleet and the halt of the framework's endpoint, and the workflows' endpoint.
+The first is the browser scene commander on Waldo with `alpha` under the browser panel: the scene panel, the lighting, daylight and materials panels the scene commander binds to Waldo, and no MCP endpoint. The second is this launcher's four endpoints, the headset and `alpha`, named at launch, with no browser panel. The third adds the browser scene commander beside them, and with the rendered rig running its page carries the camera panel too, listing the same three relays the robots' endpoint serves. The fourth is the robots', the framework's and the workflows' endpoints, under MuJoCo. The fifth is the same robot on the `openarm_simulation` launcher, selected by launch words and under its browser panel: the robots' endpoint and the fleet and the halt of the framework's, since the simulated world's axis, the robots that the framework's endpoint adds and the deployed headset are this launcher's. The sixth is a simulated SO-101 on its own launcher, its arm and wrist camera on the robots' endpoint. The seventh is botshare's simulated platform on its own launcher, the moves of its arms, its base and its lift, its odometry, its stop, its motion planner and its four cameras on the robots' endpoint. The last two are the real robot, the robots' endpoint with the three physical cameras behind it, the fleet and the halt of the framework's endpoint, and the workflows' endpoint.
 
 `peppy stack remove alpha` leaves the four endpoints running with the
 simulation. `peppy stack resolve` previews any of these without starting a

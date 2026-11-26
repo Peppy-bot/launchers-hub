@@ -2,25 +2,25 @@
 // robot_control:v1 exposure from the MCP hub on one endpoint,
 // http://127.0.0.1:8900/robot_control/v1/mcp, where every call names its
 // robot. The document is a per-robot surface, so each of its targets is a
-// set the robots fill: this instance takes no links, and the launcher adds
-// a robot's instances with `add_links` on robot_control_inst under the
-// option that selects the robot: its identity, its guide, its limb state,
-// its moves, where it carries its sensors, where its frames stand and where
-// its design lets it work, on an OpenArm its collision readout, and on the
-// physical robots its drivers' motor health and alerts, under any
+// set the robots fill: this instance takes no links, and the launcher adds a
+// robot's instances with `add_links` on robot_control_inst under the option
+// that selects the robot: its identity, its guide, its limb state, its
+// moves, where it carries its sensors, where its frames stand and where its
+// design lets it work, on a robot with OpenArm arms its collision readout,
+// and on the physical robots its drivers' motor health and alerts, under any
 // commander; its recorder, its rig's cameras, its brain's tools and its
-// motion planner's whenever they run. A join adds its
-// robot's instances while the server runs and a
-// removal takes them out, so the endpoint and its URL are the same for one
-// robot or ten and before and after any join.
+// motion planner's whenever they run. A join adds its robot's instances
+// while the server runs and a removal takes them out, so the endpoint and
+// its URL are the same for one robot or ten and before and after any join.
 //
 // simulation_mcp deploys this option, and physical, openarm_simulation,
-// so101_simulation and botshare_simulation serve it with `--with
-// robot_control`. The option of each of these launchers also deploys the
-// framework's endpoint, on port 8903, with the fleet target that halts the
-// stack. The server reads one clock: a simulation launcher binds it to the
-// simulation's clock beside its robots, and physical.json5 leaves it on wall
-// time with the physical robots, so a stack under MCP is real or simulated.
+// so101_simulation and botshare_openarm_simulation serve it with `--with
+// robot_control`. The option of each of these
+// launchers also deploys the framework's endpoint, on port 8903, with the
+// fleet target that halts the stack. The server reads one clock: a
+// simulation launcher binds it to the simulation's clock beside its robots,
+// and physical.json5 leaves it on wall time with the physical robots, so a
+// stack under MCP is real or simulated.
 {
   peppy_schema: "launcher_fragment/v1",
 

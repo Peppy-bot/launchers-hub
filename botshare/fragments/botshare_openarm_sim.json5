@@ -1,0 +1,378 @@
+// The simulated botshare platform, botshare.ai's OpenArm-ready platform:
+// the OpenAMRobot 2.0 base on two driven wheels, a lift on the base, and two
+// OpenArm v2 arms with their grippers on the lift's carriage. The
+// initializer that joins the simulation as this robot, its one backbone,
+// which drives the base's wheels, the lift, the arms and the grippers, the
+// server of its tree of frames, the motion planner of its arms, and the
+// robot's own axes: its commander, its rendered cameras, its navigator, its
+// swept lidar, its room mapper, its recorder and its brain. The simulation
+// plays the follower role toward the backbone on joint_link and
+// gripper_link, in each simulation's bases, lifts, arms and grippers slots.
+//
+// base_motion's, lift_motion's, limb_motion's and postures' goals drive it,
+// from the robots' MCP endpoint when the launcher runs one. A person drives
+// it by hand: its base on drive_link and its lift by steps, through Waldo's
+// drive controls (robot_commander drive_controls) or the browser panel
+// (robot_commander web_commander), which streams the arms too, or through
+// the stack's headset, which leads the arms of a robot with no commander of
+// its own and, while no navigator runs, its base and its lift.
+// base_navigation's goals drive the base through its navigator when the
+// navigator axis selects one, the navigator's grid reading the base's camera
+// and the lidar the robot runs. The base has one leader on drive_link, so
+// the drive controls and the panel run with no navigator.
+//
+// This file writes only the instances it deploys. The launcher's simulation
+// axis supplies simulation_inst, and the launcher that selects this robot
+// wires it to the stack: the MCP endpoint's slots, what the stack's headset
+// and Waldo's drive controls reach of it, and the links and values that its
+// commander, recorder, brain and motion planner, files the robot shares with
+// the OpenArm, and its navigator take on this robot.
+{
+  peppy_schema: "launcher_fragment/v1",
+
+  deployments: [
+    {
+      // The initializer every robot runs, reading the simulation's clock
+      // like everything else this robot deploys.
+      source: { name: "robot_initializer", tag: "v1" },
+      instances: [
+        {
+          instance_id: "init_inst",
+          framework: { clock: "simulation" },
+          arguments: { model: "botshare_openarm_v2" },
+          // The simulation, which the initializer joins as this robot and
+          // which answers for the base, the lift and the limbs it stands.
+          links: { simulation: "simulation_inst" },
+        },
+      ],
+    },
+    {
+      source: { name: "botshare_openarm_backbone", tag: "v1" },
+      instances: [
+        {
+          instance_id: "backbone_inst",
+          // Every time the robot reads, the 0.5 s a leader's setpoint holds
+          // and the steps of the base's velocity limiter included, is the
+          // simulation's.
+          framework: { clock: "simulation" },
+          // The base's wheels and outline, the lift and the arms come from
+          // the model the initializer names, the URDF and SRDF of
+          // robot_description's botshare_openarm_v2. The platform carries
+          // openarm_sim's arms, so the backbone takes the arms' arguments of
+          // openarm_sim.json5, each with the reason given there, beside the
+          // base's, and once each of the two arguments the base and the arms
+          // take at one value.
+          arguments: {
+            // The base's.
+            // botshare's own velocity smoother (openamr-platform-sw 69847ab,
+            // openamrobot_nav2/config/nav2_params.yaml:334-348), the limits
+            // botshare runs the robot at: max_velocity [0.20, 0, 0.5],
+            // min_velocity [-0.20, 0, -0.5], max_accel [1.0, 0, 3.0],
+            // max_decel [-2.5, 0, -3.0], deadband_velocity [0, 0, 0].
+            // The rest velocity: botshare's trans_stopped_velocity
+            // (nav2_params.yaml:140), the noise floor it measured on its
+            // odometry's forward speed, below which its path controller
+            // counts the robot as stopped, given here as the bound of each
+            // wheel's measured speed. The backbone derives the turn's rest
+            // rate from it and the wheel separation of its model, and the
+            // base counts as at rest while its odometry reads within both.
+            linear_limits: { min_velocity: -0.2, max_velocity: 0.2, max_acceleration: 1.0, max_deceleration: 2.5, deadband: 0.0, rest_velocity: 0.02 },
+            angular_limits: { min_rate: -0.5, max_rate: 0.5, max_acceleration: 3.0, max_deceleration: 3.0, deadband: 0.0 },
+            // botshare's smoothing_frequency (nav2_params.yaml:336), Nav2's
+            // default too (velocity_smoother.cpp:51-52).
+            smoothing_frequency_hz: 20.0,
+            // ros2_controllers 6.9.0's velocity_rolling_window_size default
+            // (diff_drive_controller/src/diff_drive_controller_parameter.yaml:
+            // 119-121): 10 wheel states, 0.1 s of the 100 Hz states of Waldo
+            // and MuJoCo (state_rate_hz); the adjustment below keeps the
+            // 0.1 s under Isaac Sim.
+            velocity_rolling_window_size: 10,
+            // Nav2 1.5.2's regulated pure pursuit default
+            // rotate_to_heading_min_angle
+            // (nav2_regulated_pure_pursuit_controller/src/parameter_handler.cpp:
+            // 104-105): past this bearing move_base's drive turns toward its
+            // target again.
+            rotate_to_heading_min_angle_rad: 0.785,
+            // botshare's behavior_server (openamr-platform-sw 69847ab,
+            // openamrobot_nav2/config/nav2_params.yaml:320): Spin's
+            // min_rotational_vel, the slowest rate move_base's turn commands.
+            // Its backup and drive_on_heading (nav2_params.yaml:306-309) take
+            // DriveOnHeading's default minimum_speed (nav2_behaviors include/
+            // nav2_behaviors/plugins/drive_on_heading.hpp:255-256), the
+            // slowest speed its drive commands each way. move_base then takes
+            // an orientation tolerance from 0.0375 rad, one step at 0.4 rad/s
+            // and the stop from it at 3 rad/s^2, and a position tolerance from
+            // 5 mm, one step at 0.1 m/s, which 2.5 m/s^2 stops within that step.
+            min_turn_rate_rad_s: 0.4,
+            min_forward_speed_m_s: 0.1,
+            min_backward_speed_m_s: 0.1,
+            // The arms'.
+            // Joint-led command pairings; the headset adjustment selects pose mode.
+            upstream_mode: "joints",
+            control_rate_hz: 100,
+            // Match the limbs' measured-state cadence.
+            follower_state_rate_hz: 100,
+            // The governor band is a required node argument, as is the
+            // startup EE-speed cap; the web panel streams live caps.
+            d_stop_m: 0.005,
+            d_safe_m: 0.02,
+            // How far each measured joint may stand (rad) from a path move's
+            // expected start, and from where it stood when the backbone took
+            // the path, while the backbone checks the path: twice the 0.024
+            // rad an arm's joints were measured to drift on in simulation
+            // after a move_arm_joints settled within 0.1 rad, so a path planned
+            // from the joints a move ended at starts within it.
+            start_tolerance_rad: 0.05,
+            collision_governor_enabled: true,
+            max_stream_ee_velocity_m_s: 0.5,
+            // The base's and the arms'.
+            // The lookup wait, 0.1 s for each: botshare's behavior_server
+            // transform_tolerance (nav2_params.yaml:317), the time its Spin
+            // and DriveOnHeading let tf2 wait for the robot's pose, as
+            // move_base turns as Spin and drives as DriveOnHeading; and two
+            // limb_states periods, the worst wait measured in Waldo, plus one
+            // dropped sample.
+            lookup_timeout_s: 0.1,
+            // Below the 2 s that each caller of the stop waits, robot.stop's
+            // deadline_ms on the robots' MCP endpoint (mcp-hub
+            // robot/robot_control.json5) and the headset's call_timeout_s
+            // (nodes-hub xr_commander/src/xr_commander/fleet.py), by 0.5 s
+            // for the call's round trip: a stop the backbone does not answer
+            // gives its own error before its caller's wait runs out.
+            stop_answer_timeout_s: 1.5,
+          },
+          links: {
+            robot_init: "init_inst",
+            // The robot's model, whose description the backbone builds the
+            // base, the lift and the arms from, and holds to the one it was
+            // built with.
+            robot_identity: "init_inst",
+            // The other publisher of the robot's tree, which places each
+            // goal, request and setpoint: the initializer, with the fixed
+            // joints. The backbone takes the transforms it publishes itself
+            // into the tree.
+            other_transforms: ["init_inst"],
+            // The simulation stands the wheels, the lift and the limbs: each
+            // slot holds any number of pairs, and the simulation tells a
+            // pair's robot by its copy and its part by this side's link
+            // name, the base's, the lift's and each limb's own.
+            base: "simulation_inst/bases",
+            lift: "simulation_inst/lifts",
+            left_arm: "simulation_inst/arms",
+            right_arm: "simulation_inst/arms",
+            left_gripper: "simulation_inst/grippers",
+            right_gripper: "simulation_inst/grippers",
+            // No leader drives the base until the robot_commander axis, the
+            // navigator axis or the stack's headset pairs one below.
+            leader_base: { vacant: "no leader drives the base: select robot_commander=drive_controls for Waldo's page, robot_commander=web_commander for the browser panel, navigator=base_navigator for the navigator, or launch with xr_commander for the headset" },
+            // No leader streams to the arms by default: the joint and pose
+            // sockets stand vacant, and nothing produces governor_control, so
+            // the backbone keeps its launch-time band, enable and EE-speed
+            // cap. The adjustments below release the sockets the selected
+            // leader drives, and the leader pairs into them from its own
+            // fragment; under the stack's headset the backbone pairs its pose
+            // and gripper sockets into the headset in pose mode.
+            collision_ctrl: { vacant: "no leader produces governor_control: the launch-time band, enable and EE-speed cap stand" },
+            leader_left_arm: { vacant: "no leader streams joint commands: arm moves arrive as limb_motion actions" },
+            leader_right_arm: { vacant: "no leader streams joint commands: arm moves arrive as limb_motion actions" },
+            leader_left_gripper: { vacant: "no leader streams joint commands: gripper moves arrive as limb_motion actions" },
+            leader_right_gripper: { vacant: "no leader streams joint commands: gripper moves arrive as limb_motion actions" },
+            leader_left_arm_pose: { vacant: "upstream_mode joints: arm commands arrive on the joint slots" },
+            leader_right_arm_pose: { vacant: "upstream_mode joints: arm commands arrive on the joint slots" },
+          },
+        },
+      ],
+    },
+    // The robot's tree of frames, served to the nodes that hold none.
+    {
+      source: { name: "transform_server", tag: "v1" },
+      instances: [
+        {
+          instance_id: "transforms_inst",
+          framework: { clock: "simulation" },
+          links: {
+            // Every publisher of the robot's tree.
+            transforms: ["init_inst", "backbone_inst"],
+          },
+        },
+      ],
+    },
+    // What this robot deploys on its own axes unless a copy's `with` says
+    // otherwise.
+    { robot_commander: "none" },
+    { camera_rig: "none" },
+    { navigator: "none" },
+    { lidar_rig: "none" },
+    { mapper: "none" },
+    { motion_planner: "motion_planner" },
+  ],
+
+  components: [
+    {
+      // The robot's own commander, which leads the base on drive_link and
+      // steps the lift: drive_controls, the drive controls on Waldo's page;
+      // web_commander, the browser panel, which also streams the arms and
+      // the grippers; `none` gives none, and the stack's headset leads the
+      // robot when the launch runs one.
+      name: "robot_commander", role: "robot_commander",
+      options: {
+        none: "../../common/fragments/none.json5",
+        drive_controls: "drive_controls.json5",
+        web_commander: "../../openarm/fragments/web_commander.json5",
+      },
+    },
+    {
+      // The rendered cameras as one rig: the wrist cameras the arms carry,
+      // the head camera on the lift's carriage, and the base's camera. A
+      // rendered rig costs the simulation a frame budget, so the robot
+      // starts without one: `cameras_sim` on a copy turns it on. The motion
+      // planner, which every copy runs, maps what the head camera sees, so
+      // the rig always has a consumer.
+      name: "camera_rig",
+      options: {
+        none: "../../common/fragments/none.json5",
+        cameras_sim: { fragments: ["../../openarm/fragments/wrist_cameras_sim.json5", "head_camera_sim.json5", "cameras_sim.json5"] },
+      },
+    },
+    {
+      // The base's navigator (`base_navigator`), which drives the base
+      // around what the base's rendered camera and its lidar see and leads
+      // it on drive_link; `none` runs none, and base_motion's goals alone
+      // move the base.
+      name: "navigator",
+      options: {
+        none: "../../common/fragments/none.json5",
+        base_navigator: "base_navigator.json5",
+      },
+    },
+    {
+      // The swept lidar, the RPLIDAR S3 (`lidar_sim`). A swept lidar costs
+      // the simulation its rays, so the robot starts without one: the
+      // option on a copy turns it on.
+      name: "lidar_rig",
+      options: {
+        none: "../../common/fragments/none.json5",
+        lidar_sim: "lidar_sim.json5",
+      },
+    },
+    {
+      // The room mapper (`room_mapper`), which maps the rooms the base
+      // drives in from the lidar, saves the maps by name and keeps the base
+      // localized in the loaded one; `none` gives none.
+      name: "mapper",
+      options: {
+        none: "../../common/fragments/none.json5",
+        room_mapper: "room_mapper.json5",
+      },
+    },
+    {
+      // The OpenArm's dataset recorder, which records the platform's arms
+      // and grippers.
+      name: "recorder", cardinality: "zero_or_one", provides: ["recorder_inst"],
+      options: { lerobot_recorder: "../../openarm/fragments/lerobot_recorder.json5" },
+    },
+    {
+      // The OpenArm's brains, which reach the platform's arms through the
+      // backbone's discrete moves.
+      name: "brain", cardinality: "zero_or_one", provides: ["brain_inst"],
+      options: {
+        ai_brain_vla: "../../openarm/fragments/ai_brain_vla.json5",
+        vlm_router_brain: "../../openarm/fragments/vlm_router_brain.json5",
+      },
+    },
+    {
+      // The OpenArm's motion planner, which plans the platform's arms with
+      // the lift held where it stands. Every copy runs it, its one option
+      // deployed above.
+      name: "motion_planner", provides: ["planner_inst"],
+      options: { motion_planner: "../../openarm/fragments/motion_planner.json5" },
+    },
+  ],
+
+  constraints: [
+    // The drive controls are on Waldo's page, and lead the base alone.
+    { when: { robot_commander: "drive_controls" },
+      requires: [{ simulation: "waldo", navigator: "none" }],
+      reason: "drive_controls are on Waldo's page and lead the base alone: launch with waldo and select navigator=none, or select robot_commander=none (the navigator or the headset drives the base)" },
+    // The browser panel leads the base alone.
+    { when: { robot_commander: "web_commander" },
+      requires: [{ navigator: "none" }],
+      reason: "web_commander leads the base alone: select navigator=none, or select robot_commander=none (the navigator or the headset drives the base)" },
+    { when: { recorder: "lerobot_recorder" },
+      requires: [{ robot_commander: "web_commander" }, { teleop: "xr_commander", robot_commander: "none" }, { robot_control: "robot_control" }],
+      reason: "the recorder needs a trigger: select web_commander (its record button), or select robot_commander=none and launch with xr_commander (the headset's record button), or launch with robot_control (recorder.record_episode on the MCP endpoint)" },
+    // The lidar's scans need a consumer: the room mapper maps from them.
+    { when: { lidar_rig: "lidar_sim" },
+      requires: [{ mapper: "room_mapper" }, { navigator: "base_navigator" }],
+      reason: "the lidar needs a consumer: select mapper=room_mapper (it maps from the lidar's scans) or navigator=base_navigator (its grid reads them), or select lidar_rig=none" },
+    // The room mapper maps from the lidar.
+    { when: { mapper: "room_mapper" },
+      requires: [{ lidar_rig: "lidar_sim" }],
+      reason: "the room mapper maps from the lidar: select lidar_rig=lidar_sim, or select mapper=none" },
+    // The mapper needs a caller: the robots' MCP endpoint lists room_map's
+    // tools, which start a map, save it, load one and localize the base.
+    { when: { mapper: "room_mapper" },
+      requires: [{ robot_control: "robot_control" }],
+      reason: "the room mapper needs a caller: launch with robot_control (the MCP endpoint lists room_map's tools), or select mapper=none and, unless navigator=base_navigator reads the lidar, lidar_rig=none" },
+    // The navigator's grid reads the base's rendered camera, its swept lidar,
+    // or both.
+    { when: { navigator: "base_navigator" },
+      requires: [{ camera_rig: "cameras_sim" }, { lidar_rig: "lidar_sim" }],
+      reason: "the navigator's grid reads the base's camera or its lidar: select camera_rig=cameras_sim or lidar_rig=lidar_sim, or navigator=none" },
+  ],
+
+  adjustments: [
+    // Waldo's drive controls lead the base: the backbone pairs into Waldo's
+    // drive_controls slot, which holds any number of bases.
+    { target: "backbone_inst", when: { robot_commander: "drive_controls" },
+      set_links: { leader_base: "simulation_inst/drive_controls" } },
+    // The browser panel leads the base: the backbone pairs into the panel's
+    // base slot. The panel also streams joint setpoints into the four arm
+    // and gripper leader sockets, released here for it to pair into, and
+    // supplies the operator's governor toggle.
+    { target: "backbone_inst", when: { robot_commander: "web_commander" },
+      set_links: { leader_base: "commander_inst/base", collision_ctrl: "commander_inst" },
+      unset_links: ["leader_left_arm", "leader_right_arm", "leader_left_gripper", "leader_right_gripper"] },
+    // A robot with no commander of its own is led by the stack's headset:
+    // the backbone follows the pose sockets, paired with the gripper
+    // sockets into the headset's slots by side; the joint sockets stay
+    // vacant.
+    {
+      target: "backbone_inst",
+      when: { teleop: "xr_commander", robot_commander: "none" },
+      set_arguments: { upstream_mode: "pose" },
+      set_links: {
+        leader_left_arm_pose: "headset_inst/left_arm",
+        leader_right_arm_pose: "headset_inst/right_arm",
+        leader_left_gripper: "headset_inst/left_gripper",
+        leader_right_gripper: "headset_inst/right_gripper",
+      },
+    },
+    // The headset leads the base too while no navigator runs: the backbone
+    // pairs into the headset's base slot.
+    { target: "backbone_inst", when: { teleop: "xr_commander", robot_commander: "none", navigator: "none" },
+      set_links: { leader_base: "headset_inst/base" } },
+    // The navigator leads the base: the backbone pairs into the
+    // navigator's base slot.
+    { target: "backbone_inst", when: { navigator: "base_navigator" },
+      set_links: { leader_base: "navigator_inst/base" } },
+    // The mapper publishes map to odom on the robot's tree, so the transform
+    // server takes it among the tree's publishers.
+    { target: "transforms_inst", when: { mapper: "room_mapper" },
+      add_links: { transforms: ["mapper_inst"] } },
+    // Isaac steps its physics slower than the others.
+    { target: "backbone_inst", when: { simulation: "isaac_sim" },
+      set_arguments: { follower_state_rate_hz: 60 } },
+    // Isaac's 60 Hz wheel states: 6 of them span the odometry's 0.1 s.
+    { target: "backbone_inst", when: { simulation: "isaac_sim" },
+      set_arguments: { velocity_rolling_window_size: 6 } },
+    // Waldo renders the robots' cameras beside its physics and delivers
+    // about 75 states a second, the backbone's control loop runs up to 80 ms
+    // late while it plans, and the state stream of one arm can go silent for
+    // up to half a second while the machine is loaded: at 8 a limb goes stale
+    // after 500 ms of silence, the most the backbone takes, so such
+    // a gap does not fail the move in flight.
+    { target: "backbone_inst", when: { simulation: "waldo" },
+      set_arguments: { follower_state_rate_hz: 8 } },
+  ],
+}

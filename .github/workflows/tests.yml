@@ -217,9 +217,10 @@ jobs:
     # planner's own work; the trees are a few tens of megabytes between them.
     # A change to a fragment that every launcher holds resolves every
     # combination twice, here and on the base tree: 61 s for one pass of 21,143
-    # combinations, so about 2 minutes. A launcher has 8,192 combinations at
-    # most, which `peppy repo index --check` and the planner hold it to, so
-    # one more launcher adds less than half a minute to a pass.
+    # combinations, so about 3 minutes for the 32,683 the repository holds. A
+    # launcher has 16,384 combinations at most, which the planner holds it to,
+    # and `peppy repo index --check` holds peppy's count of it to 8,192, so
+    # one more launcher adds less than a minute to a pass.
     #
     # An instance with 4 physical cores and 8 to 32 GB, of one of 9 types: the
     # xlarge of the AMD families c7a, m7a and r7a and the 2xlarge of the Intel

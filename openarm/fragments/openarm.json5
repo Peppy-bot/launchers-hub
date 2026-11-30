@@ -211,16 +211,18 @@
       requires: [{ model: "openarm_v2" }],
       reason: "the camera rig is offered on a v2 alone, whose model places the cameras; select openarm_v2, or leave out cameras" },
     // The camera streams need a consumer: the recorder films them, the
-    // stack's headset shows them in its panels, and the robots' MCP endpoint
-    // publishes them as resources and tools. The rig must feed at least one
+    // stack's headset shows them in its panels, the robots' MCP endpoint
+    // publishes them as resources and tools, and a brain looks through the
+    // chest camera the launcher binds to it. The rig must feed at least one
     // of them.
     { when: { camera_rig: "cameras" },
       requires: [
         { recorder: "lerobot_recorder" },
         { robot_control: "robot_control" },
         { teleop: "xr_commander", robot_commander: "none" },
+        { brain: ["ai_brain_vla", "vlm_router_brain"] },
       ],
-      reason: "the camera rig needs a consumer: select lerobot_recorder, or launch with robot_control (the MCP endpoint lists the cameras), or select robot_commander=none and launch with xr_commander (the headset shows them)" },
+      reason: "the camera rig needs a consumer: select lerobot_recorder, ai_brain_vla or vlm_router_brain, or launch with robot_control (the MCP endpoint lists the cameras), or select robot_commander=none and launch with xr_commander (the headset shows them)" },
     // An episode needs a trigger: the record button of the web panel or the
     // headset, or the recorder.record_episode tool of the stack's MCP
     // endpoint. The KER leader carries none.

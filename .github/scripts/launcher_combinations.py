@@ -32,12 +32,14 @@ Of the launchable combinations in scope it keeps the launches that, between
 them, run every configured node instance and every pair of instances that run
 side by side. A resolve names the launch variables the launch needs from the
 shell that launches, and the sets of each `any_of` of which it needs one
-complete set; for each launcher with planned launches whose combinations
-need any, it plans one more launch of the launcher that runs without them,
-which must be refused, and where an `any_of` has a set of two variables or
-more, one that holds that set in part beside the other sets, which must be
-refused too. One planned launch of such a launcher holds the first set of
-each `any_of` it needs, so each `any_of` comes up once through its first set.
+complete set; for each launcher with planned launches, where a launchable
+combination that joins no copy after the launch needs any, it plans one more
+launch of the launcher that runs without them, which must be refused, and
+where an `any_of` has a set of two variables or more, one that holds that
+set in part beside the other sets, which must be refused too. A launcher
+whose joins alone need launch variables has no such launch. One planned
+launch of a launcher holds the first set of each `any_of` it needs, so each
+`any_of` comes up once through its first set.
 
 launch runs the refused launches first, each without the launch variables it
 needs, or with a set held in part: each must be refused, with a message that

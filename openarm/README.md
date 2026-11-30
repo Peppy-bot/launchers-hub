@@ -28,7 +28,8 @@ The backbone names its downstream links after the limbs, `left_arm`,
 with its driver, in a simulation with the simulation's `arms` or `grippers`
 slot. The repository's launchers compose the fragments:
 [physical.json5](../physical.json5) is the physical robots, each joined by
-name and placed on its machine,
+name and placed on its machine, with the workflow director and the
+workflows' MCP endpoint deployed,
 [openarm_simulation.json5](openarm_simulation.json5) runs one simulation
 and simulated robots as copies, `alpha` listed, another named at launch
 with `--join OPTION:NAME` or joined later,
@@ -158,7 +159,7 @@ button of the web commander or of the stack's headset, or over MCP through
 What exists only because the world is simulated, the scene's objects, its lighting, its daylight and weather, its materials, a view of it from any point, the preview of an asset of its catalogue, its clock and where a robot can work in it, is an endpoint of its own a model uses to set the world up, `http://127.0.0.1:8902/simulation/v1/mcp` (`simulation:v1`). It is not the robot's: the `simulation_mcp` launcher deploys it on an axis of its own, `world_control`, bound to the simulation alone, under Waldo, the one simulation implementing the object controls, lighting, daylight, materials, view, clock and workspace contracts. With the robots' endpoint, every launcher also deploys the framework's, `http://127.0.0.1:8903/framework_controls/v1/mcp` (`framework_controls:v1`), where a client halts the stack. On `simulation_mcp` a client also adds a simulated OpenArm or SO-101 to the stack there and removes it; `workspace.stand_at` on the world's endpoint then stands the robot at a work surface. The endpoints, adding a robot over MCP, the client setup and the move from simulation to the real robot are in the [MCP guide](../mcp/README.md):
 
 ```sh
-peppy stack launch simulation_mcp --join openarm_sim:alpha                            # Waldo, the three endpoints, alpha over MCP
+peppy stack launch simulation_mcp --join openarm_sim:alpha                            # Waldo, the four endpoints, alpha over MCP
 peppy stack launch openarm_simulation --with robot_control,alpha.cameras_sim
 peppy stack launch physical --with robot_control
 peppy stack join openarm:bravo --with openarm_v2,cameras
@@ -189,14 +190,19 @@ names: `--with
 ai_brain_vla@cn-gpu-box` runs it on `cn-gpu-box`, a machine with an NVIDIA
 GPU for its perception models, and the rest of the robot on its own
 machine. `simulation_mcp` gives every `openarm_sim` copy `vlm_router_brain`
-from its entry, on Gemini Robotics-ER for perception and manipulation, and
-names an `any_of` of launch variables of the brain, the two variables of an
-OpenAI-compatible API or `GEMINI_API_KEY`: the brain takes the first set
+from its entry. It and `physical` run the router brain on Gemini
+Robotics-ER for perception and manipulation, and name an `any_of` of launch
+variables of the brain, the two variables of an OpenAI-compatible API or
+`GEMINI_API_KEY`: the brain takes the first set
 that the shell that launches holds complete, the daemon gives that set to
 the brain of each OpenArm that a later join starts, unless the shell of a
 `peppy stack join` holds a set complete, which the brain of that join takes,
-and a brain with launch variables runs on the coordinator. `--with ai_brain_vla` on a join of that launcher replaces the
-router brain.
+and a brain with launch variables runs on the coordinator.
+`openarm_simulation` and `so101_simulation` name no launch variable and
+align the grab and the place with `gpt-6-astra`: there the brain reads its
+keys from the environment of the shell that starts it, `OPENROUTER_API_KEY`
+for that model. `--with ai_brain_vla` on a join of `simulation_mcp`
+replaces the router brain.
 
 A v2 copy's `motion_planner` axis adds the motion planner, the node
 `motion_planner`, which takes the robot's model from its initializer's identity,
@@ -225,7 +231,10 @@ peppy stack launch openarm_simulation --with robot_control,alpha.cameras_sim,alp
 Install [the camera udev rules](rules/99-openarm-cameras.rules), following their
 header, before selecting `cameras`. That option brings up both wrist cameras
 and the chest camera, attaches them to the recorder or the stack's headset,
-and lists them on the endpoint. Each camera names in every picture its
+gives the chest camera to the brain and the motion planner and the wrist
+cameras to the router brain, and lists them on the endpoint. The rig needs
+a consumer: the recorder, the robots' endpoint, the stack's headset leading
+the robot, or a brain. Each camera names in every picture its
 frame, which the initializer's `sensor_mounts` gives for the camera's
 instance id.
 
@@ -283,6 +292,80 @@ peppy stack join openarm:bravo --with openarm_v2,lerobot_recorder \
 
 Arguments name the instance as the fragment writes it, such as
 `left_arm_inst.can_interface`; the copy's name prefixes the running instance.
+
+## Manipulation workflows on a physical OpenArm v2
+
+A workflow picks up, places and drops an item through `item_manipulation`,
+which the brain of a robot serves. `physical` runs such a workflow on an
+OpenArm v2 that joins with its camera rig and a brain, with the models that
+the workflow ran with in `simulation_mcp`:
+
+```sh
+export GEMINI_API_KEY=...                  # the key of the router brain, or:
+export OPENAI_COMPATIBLE_API_BASE=... OPENAI_COMPATIBLE_API_KEY=...   # the API that the router brain calls
+peppy stack launch physical                # no robot: the workflow director and the workflows' endpoint
+peppy stack join openarm:alpha --with openarm_v2,robot_commander=none,cameras,vlm_router_brain,motion_planner
+```
+
+The launch starts the workflow director, `workflow_director_inst`, and the
+workflows' MCP endpoint, `http://127.0.0.1:8904/workflow_controls/v1/mcp`,
+where a client checks a workflow and runs it on the robots of the stack
+([MCP guide](../mcp/README.md)). `--with workflow_control=none` switches
+both off. The director of `physical` allows `item_manipulation:v1` and
+`limb_motion:v1`, so one stack runs a workflow of skills on a robot with a
+brain and a workflow of arm and gripper moves on a robot without one. The
+join needs no robots' endpoint, no recorder and no headset: each word of it
+gives the workflow one thing.
+
+| Word | What it gives |
+|---|---|
+| `openarm_v2` | The model. Only a v2's model places the cameras of a rig |
+| `robot_commander=none` | No commander of its own, so actions alone drive the arms: the moves of the brain and of the workflow. A run binds no robot that has a robot commander: the browser panel and the KER move the robot outside the leases |
+| `cameras` | The rig: the chest camera, through which the brain finds the items and the motion planner maps what stands around the robot, and the two wrist cameras, through which the router brain aligns its grab and its place. The brain is the consumer that the rig needs |
+| `vlm_router_brain` | The brain, which serves `item_perception` and `item_manipulation`. `physical` sets its perception model and its manipulation model to `gemini-robotics-er-2-preview`, as `simulation_mcp` does |
+| `motion_planner` | The motion planner, with which the router brain plans the transit of an arm to the point above an item and above the spot of a place |
+
+The router brain needs one of two sets of variables, which `physical` names
+as an `any_of` of launch variables of the brain, as `simulation_mcp` does:
+`OPENAI_COMPATIBLE_API_BASE` and `OPENAI_COMPATIBLE_API_KEY`, the base
+address and the key of an OpenAI-compatible API that the brain calls its
+models through, or `GEMINI_API_KEY`, the key of Google's API.
+[The brain of each OpenArm](../mcp/README.md#the-brain-of-each-openarm)
+gives the rules of the two sets. On `physical`:
+
+- The launch above starts no brain, so it needs neither set: a launch needs
+  one only when it names an OpenArm with the router brain with `--join`.
+  The daemon keeps a set that the shell of the launch holds, and gives it to
+  the brain of each later join.
+- The join takes a set that its own shell holds complete, else the set of
+  the launch, and is refused, before it builds anything, when neither shell
+  holds a set complete. So export one set in the shell that launches or in
+  the shell that joins.
+- A launch, and a join that starts a router brain, is refused when its
+  shell holds one of the API's two variables without the other.
+- A launch variable stays on the machine of the launch, so the router brain
+  runs on the coordinator. A robot on another machine joins with its router
+  brain on the coordinator, `vlm_router_brain@self`. Without `@self`, that
+  join is refused, and the refusal names the brain of the robot:
+
+  ```sh
+  peppy stack join openarm:alpha@jetson-1 --with openarm_v2,robot_commander=none,cameras,vlm_router_brain@self,motion_planner
+  ```
+
+`ai_brain_vla` in place of `vlm_router_brain` serves the same two contracts
+with models that run on the GPU of its machine. It takes no launch variable,
+so it runs on the machine of the robot, or on the machine its word names
+(`ai_brain_vla@cn-gpu-box`).
+
+An OpenArm v1 and an SO-101 run no `item_manipulation` workflow: the camera
+rig is offered on a v2 alone, so the brain of a v1 has no camera, and an
+SO-101 has no brain axis. A workflow moves the arms and the grippers of
+both through `limb_motion`, when they join with `robot_commander=none`.
+
+The launch above serves no framework's endpoint, where a client halts the
+stack: `--with robot_control` adds it, with `fleet.halt`, beside the
+robots' endpoint. With or without it, the operator halts the stack with
+`peppy fleet halt`, which ends every lease, the lease of a run among them.
 
 ## Who leads, and in which space
 

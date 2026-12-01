@@ -16,12 +16,12 @@ table and the copy semantics.
 
 ## The endpoints
 
-`simulation_mcp` serves four endpoints, one per family of the MCP hub: a call to the framework, a call to the workflows, a call to the simulated world and a call to a robot each go to their own endpoint, so the user and the model can always tell where a call goes. The other launchers with robots serve the robots' endpoint and the framework's, with `--with robot_control`, and no simulated world's endpoint; `so101_simulation` and `physical` serve the workflows' endpoint with `--with workflow_control`. The boundary between the robots' and the simulated world's is whether what a model does transfers to the physical robots:
+`simulation_mcp` serves four endpoints, one per family of the MCP hub: a call to the framework, a call to the workflows, a call to the simulated world and a call to a robot each go to their own endpoint, so the user and the model can always tell where a call goes. The other launchers with robots serve the robots' endpoint and the framework's, with `--with robot_control`, and no simulated world's endpoint; `physical` serves the workflows' endpoint in each launch that does not select `workflow_control=none`, and `so101_simulation` serves it with `--with workflow_control`. The boundary between the robots' and the simulated world's is whether what a model does transfers to the physical robots:
 
 | Family | Endpoint | Exposure | Bound to | On the physical robots |
 |---|---|---|---|---|
 | Framework | `http://127.0.0.1:8903/framework_controls/v1/mcp` | `framework_controls:v1`: the stack of nodes that runs the robots: the robots it can add, adding one and removing one, the fleet of the stack, and the halt of the stack | the peppy daemon that started the server, within the scope the launcher gives each target | the fleet and the halt; `physical.json5` leaves the `stack` target vacant, so a client adds no robot there |
-| Workflows | `http://127.0.0.1:8904/workflow_controls/v1/mcp` | `workflow_controls:v1`: the robots a workflow can bind, the check of a workflow, its runs with their confirmations, suspensions, resumes and aborts, and the state and the journal of each run | the workflow director, `workflow_director_inst` | yes, with `--with workflow_control`; a run there calls `limb_motion` and no `item_manipulation`. A run in `simulation_mcp` calls `item_manipulation` and no `limb_motion`, and a run in `so101_simulation` calls both |
+| Workflows | `http://127.0.0.1:8904/workflow_controls/v1/mcp` | `workflow_controls:v1`: the robots a workflow can bind, the check of a workflow, its runs with their confirmations, suspensions, resumes and aborts, and the state and the journal of each run | the workflow director, `workflow_director_inst` | yes, unless the launch selects `workflow_control=none`; a run there calls `item_manipulation` and `limb_motion`, as a run in `so101_simulation` does. A run in `simulation_mcp` calls `item_manipulation` and no `limb_motion` |
 | Robots | `http://127.0.0.1:8900/robot_control/v1/mcp` | `robot_control:v1`: every robot of the stack by name: who it is, its posture, arm and gripper moves, its limb state, a mobile base's moves and odometry, its cameras and their depth, where its design lets it work, its brain, its recorder, its motion planner and a mobile base's navigator | each robot's initializer, backbone, rig, brain, recorder, motion planner and navigator | yes |
 | Simulated world | `http://127.0.0.1:8902/simulation/v1/mcp` | `simulation:v1`: the scene, the controls of its objects, its light sources, its materials, a picture of it from any viewpoint, its clock, where a robot can work in it, the rate of its robots' sensor streams, and its worlds: the live world as a world document, the check and the apply of a world, a workflow run in one and the judges that check it | the simulation, and for its worlds the applier of worlds, `sim_harness_inst` | no |
 
@@ -77,7 +77,8 @@ Each endpoint comes from an axis of the file that owns what it publishes:
   Waldo alone implements, so the launcher refuses it under MuJoCo or Isaac
   Sim with that reason. Its `world` target is the applier of worlds,
   `sim_harness_inst`, which applies worlds and runs workflows in them on
-  Waldo's `simulation_world`, with the workflow director. The applier homes
+  Waldo's `simulation_world`, with the workflow director, which the
+  `workflow_control` axis deploys in every launch. The applier homes
   each simulated robot through its backbone, which the option links into its
   `limb_state`, `limb_motion` and `postures` slots, and it adds and removes
   robots under the same `robot_membership` scope as the framework's endpoint: one
@@ -86,10 +87,17 @@ Each endpoint comes from an axis of the file that owns what it publishes:
   the applier's `stack` target is vacant and `world.get`, `world.check`,
   `world.apply`, `world.reset` and `world.run` refuse; `world.judge` and the
   scene tools of the endpoint stay.
-- **The workflows' endpoint** comes with the simulated world's, on the
-  `world_control` option of `simulation_mcp`, and on the `workflow_control`
-  axis of `so101_simulation` and `physical`
+- **The workflows' endpoint** is the `workflow_control` axis of
+  `simulation_mcp`, `physical` and `so101_simulation`
   ([fragments/workflow_control.json5](fragments/workflow_control.json5)).
+  In `simulation_mcp` the axis has one option, deployed by the file, and no
+  `none`: every launch runs the workflows, under Waldo, MuJoCo and Isaac
+  Sim alike, with the simulated world's endpoint and without it, so the
+  applier of worlds always finds the director it binds. A second option
+  would double the selections of the launcher, past the 8192 that peppy's
+  check of a launcher enumerates. `physical` deploys the axis with a `none`
+  option, so `--with workflow_control=none` switches the workflows off, and
+  `so101_simulation` turns it on with `--with workflow_control`.
   The fragment deploys the workflow director, `workflow_director_inst`, and
   the endpoint linked to it. The director finds its robots in the fleet
   listing: its `fleet` target gives it `list`, `contract`, `changes`,
@@ -97,15 +105,15 @@ Each endpoint comes from an axis of the file that owns what it publishes:
   coordinator. Its `allowed_contracts` are the skills of the robots of the
   hubs. The director of `simulation_mcp` allows no `limb_motion:v1`: a
   workflow there commands the skills of a robot, not its arm and gripper
-  moves. The director of `so101_simulation` allows `limb_motion:v1` beside
-  the skills: its SO-101 has no brain, so a workflow moves its arm and its
-  gripper through `limb_motion` alone, and an OpenArm that joins with a
-  brain answers the skills. The director of `physical` allows
-  `limb_motion:v1` and leaves `item_manipulation:v1` out: a run there
-  commands no brain sequence, so a workflow moves the arms through
-  `limb_motion` alone. `simulation_mcp` and
-  `so101_simulation` bind the director to the simulation's clock. Each run
-  keeps its journal under `/var/tmp/peppy_workflow_director` on the
+  moves. The directors of `so101_simulation` and `physical` allow
+  `limb_motion:v1` beside the skills: an SO-101 has no brain, and an
+  OpenArm joins `physical` without one unless its join selects it, so a
+  workflow moves the arm and the gripper of such a robot through
+  `limb_motion` alone, and an OpenArm that joins with its camera rig and a
+  brain answers the skills, `item_manipulation:v1` among them.
+  `simulation_mcp` and `so101_simulation` bind the director to the
+  simulation's clock, and the director of `physical` reads wall time. Each
+  run keeps its journal under `/var/tmp/peppy_workflow_director` on the
   coordinator.
 
 The robots' and the simulated world's endpoints bind the simulation or
@@ -367,9 +375,10 @@ web_commander` puts that robot under its own browser panel, which the
 headset does not drive, and `--with web_commander,lerobot_recorder` is the
 browser panel with the recorder filming. `--join openarm_sim:alpha --with
 robot_control=none,teleop=none,alpha.web_commander,alpha.lerobot_recorder`
-on the launch is the world's endpoint alone, alpha under the browser panel
-with the recorder filming its rig: `robot_control=none` switches the
-framework's endpoint off with the robots'. A robot joined onto it needs
+on the launch is the world's and the workflows' endpoints alone, alpha
+under the browser panel with the recorder filming its rig:
+`robot_control=none` switches the framework's endpoint off with the
+robots'. A robot joined onto it needs
 words that give its rig a consumer and its recorder a trigger, such as
 `--with web_commander,lerobot_recorder`. An OpenArm with its rig adds three
 rendered cameras to the simulation, an SO-101 one, `wrist`, and a mobile
@@ -380,10 +389,10 @@ lists and places every robot whatever its commander and its model:
 `scene.get_robots_list` names `alpha`, `charlie`, `delta`, `echo` and
 `foxtrot`, and `scene.move_robot` moves the base of any of them.
 
-`--with mujoco,world_control=none` is the robots' and the framework's
-endpoints under MuJoCo, where `stack.join` adds a robot as it does under
-Waldo; `--with mujoco` on its own is refused, since the world's endpoint
-needs Waldo. Every simulation stands any number of robots at once. The
+`--with mujoco,world_control=none` is the robots', the framework's and the
+workflows' endpoints under MuJoCo, where `stack.join` adds a robot as it
+does under Waldo; `--with mujoco` on its own is refused, since the world's
+endpoint needs Waldo. Every simulation stands any number of robots at once. The
 framework's endpoint adds a robot only while the stack holds fewer than
 four robots of its options, counting the ones named at launch and joined
 from the command line; the limit holds for that endpoint alone.
@@ -424,10 +433,13 @@ on it.
 
 The robots' endpoint is the same document, `robot_control:v1`, whether a backbone drives the simulation's relays or the CAN drivers and whether the frames are rendered or captured, so a client written against it moves to the real robots unchanged. On hardware the `uvc_camera_linux` and `zed_camera` nodes fill the color and depth targets, and the launcher lists no profile or geometry for a physical rig, so `camera_profile.get` and the `camera_geometry` tools refuse for those cameras and the listing leaves them out of that robot's `tools`. A v2's backbone still reads the ZED Mini's geometry for its workspace tools. The simulated world's endpoint has no counterpart there (its title and instructions say so): drop the `simulation` entry, keep `robots`, and launch `physical` with the endpoint, joining each robot with its rig. Keep the `framework_controls` entry for the fleet and the halt: `physical.json5` deploys the framework's endpoint with `--with robot_control` and leaves its `stack` target vacant, so it serves `fleet.list`, `fleet.halt` and `fleet.clear_halt` and no `stack` tool. Every physical robot is joined from the command line, on the machine its hardware is wired to.
 
+Keep the `workflow_controls` entry too: `physical.json5` deploys the workflow director and the workflows' endpoint, at the same URL, unless the launch selects `workflow_control=none`. Its director allows `item_manipulation:v1`, so a workflow that picks up, places and drops items in the simulation runs on a physical OpenArm v2 that joins with its camera rig and a brain, and `limb_motion:v1`, through which a workflow moves a robot that has no brain. A run binds only a robot that joins with `robot_commander=none`: the director refuses a robot that has a robot commander of its own. `physical.json5` writes on the router brain of an OpenArm the adjustment that `simulation_mcp.json5` writes: both models on Gemini Robotics-ER, and the same `any_of` of launch variables ([The brain of each OpenArm](#the-brain-of-each-openarm)). A launch of `physical` needs a set complete only when it starts a router brain, in an OpenArm that it names with `--join`, and it keeps a set that its shell holds for each later join. The [OpenArm guide](../openarm/README.md#manipulation-workflows-on-a-physical-openarm-v2) gives the launch, the join and the variables.
+
 ```sh
 peppy stack launch physical --with robot_control
 peppy stack join openarm:alpha@jetson-1 --with openarm_v2,cameras,motion_planner
 peppy stack join so101:bravo --with robot_commander=none,cameras
+peppy stack join openarm:charlie --with openarm_v2,robot_commander=none,cameras,vlm_router_brain,motion_planner   # a v2 that runs manipulation workflows
 ```
 
 The server reads one clock: the simulation's beside a simulation and wall
@@ -544,7 +556,7 @@ peppy stack launch physical --with robot_control
 peppy stack join openarm:alpha --with openarm_v2,cameras,motion_planner
 ```
 
-The first is the browser scene commander on Waldo with `alpha` under the browser panel: the scene panel, the lighting, daylight and materials panels the scene commander binds to Waldo, and no MCP endpoint. The second is this launcher's four endpoints, the headset and `alpha`, named at launch, with no browser panel. The third adds the browser scene commander beside them, and with the rendered rig running its page carries the camera panel too, listing the same three relays the robots' endpoint serves. The fourth is the robots' and the framework's endpoints, under MuJoCo. The fifth is the same robot on the `openarm_simulation` launcher, selected by launch words and under its browser panel: the robots' endpoint and the fleet and the halt of the framework's, since the simulated world's axis, the robots that the framework's endpoint adds and the deployed headset are this launcher's. The sixth is a simulated SO-101 on its own launcher, its arm and wrist camera on the robots' endpoint. The seventh is the simulated botshare base on its own launcher, its moves, odometry, stop and depth camera on the robots' endpoint. The last two are the real robot, the robots' endpoint with the three physical cameras behind it, and the fleet and the halt of the framework's endpoint.
+The first is the browser scene commander on Waldo with `alpha` under the browser panel: the scene panel, the lighting, daylight and materials panels the scene commander binds to Waldo, and no MCP endpoint. The second is this launcher's four endpoints, the headset and `alpha`, named at launch, with no browser panel. The third adds the browser scene commander beside them, and with the rendered rig running its page carries the camera panel too, listing the same three relays the robots' endpoint serves. The fourth is the robots', the framework's and the workflows' endpoints, under MuJoCo. The fifth is the same robot on the `openarm_simulation` launcher, selected by launch words and under its browser panel: the robots' endpoint and the fleet and the halt of the framework's, since the simulated world's axis, the robots that the framework's endpoint adds and the deployed headset are this launcher's. The sixth is a simulated SO-101 on its own launcher, its arm and wrist camera on the robots' endpoint. The seventh is the simulated botshare base on its own launcher, its moves, odometry, stop and depth camera on the robots' endpoint. The last two are the real robot, the robots' endpoint with the three physical cameras behind it, the fleet and the halt of the framework's endpoint, and the workflows' endpoint.
 
 `peppy stack remove alpha` leaves the four endpoints running with the
 simulation. `peppy stack resolve` previews any of these without starting a

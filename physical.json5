@@ -2,16 +2,20 @@
   peppy_schema: "launcher/v1",
   description: [
     "The physical robots, each joined by name: an OpenArm v1 or v2, an SO-101 under its leader arm. Each robot needs its hardware wired to the machine it runs on.",
-    "A launch starts no robot and, with `--with robot_control`, the robots' MCP endpoint and the framework's, where a client halts the stack and adds no robot; `peppy stack join openarm:alpha --with openarm_v2` adds a robot, `peppy stack remove alpha` takes it away. An OpenArm stands the model its join names, `openarm_v1` or `openarm_v2`; a join naming neither is refused.",
-    "`peppy stack launch physical`: a new stack with no robot.",
+    "A launch starts no robot. It starts the workflow director and the workflows' MCP endpoint, http://127.0.0.1:8904/workflow_controls/v1/mcp, where a client checks workflows and runs them on the robots that join with `robot_commander=none`: a run binds no robot that has a robot commander of its own, which moves the robot outside the leases. `--with workflow_control=none` switches both off. With `--with robot_control` it also starts the robots' MCP endpoint and the framework's, where a client halts the stack and adds no robot. `peppy stack join openarm:alpha --with openarm_v2` adds a robot, `peppy stack remove alpha` takes it away. An OpenArm stands the model its join names, `openarm_v1` or `openarm_v2`; a join naming neither is refused.",
+    "A workflow moves the arms and the grippers of a robot through limb_motion, and it picks up, places and drops items through item_manipulation on an OpenArm v2 that joins with its camera rig and a brain: the director of this launcher allows both. An OpenArm v1 has no camera rig and an SO-101 has no brain, so neither answers item_manipulation.",
+    "The router brain, vlm_router_brain, runs on Gemini Robotics-ER for both of its roles, perception and manipulation, as in simulation_mcp, so a workflow runs on a physical OpenArm with the models that it ran with in the simulation. The brain needs one of two sets: OPENAI_COMPATIBLE_API_BASE and OPENAI_COMPATIBLE_API_KEY, the base address and the key of an OpenAI-compatible API that the brain calls its models through, or GEMINI_API_KEY. It takes the first set that the shell holds complete, and no variable of the other. A launch needs a set complete only when it starts a router brain, in an OpenArm that it names with `--join`; the daemon keeps a set that the shell of the launch holds, for each later join. A `peppy stack join` with the router brain takes a set that its own shell holds complete before the set of the launch, every value of the set from one of the two, and is refused when neither holds a set complete. A launch, and a join that starts a router brain, is refused when its shell holds one of the API's two variables without the other. The brain takes the set from the launch, so it runs on the coordinator: an OpenArm on another machine joins with `vlm_router_brain@self`.",
+    "`peppy stack launch physical`: a new stack with no robot, the workflow director and the workflows' endpoint.",
     "`peppy stack join openarm:alpha@jetson-1 --with openarm_v2`: a v2 with the browser panel.",
     "`peppy stack join openarm:bravo@jetson-2 --with openarm_v1`: a v1 beside it.",
     "`peppy stack join so101:charlie`: an SO-101 under its leader arm.",
     "`peppy stack remove alpha`: alpha leaves the stack.",
-    "`peppy stack launch physical --with robot_control`: the robots' and the framework's MCP endpoints, waiting for robots.",
+    "`peppy stack launch physical --with robot_control`: the robots' and the framework's MCP endpoints beside the workflows', waiting for robots.",
     "`peppy stack join openarm:alpha@jetson-1 --with openarm_v2,cameras`: driven over MCP, listed when the join returns.",
     "`peppy stack launch physical --with xr_commander`: the stack's headset, waiting for robots.",
-    "`peppy stack launch physical --with robot_control,workflow_control`: workflows run on the robots that join.",
+    "`peppy stack join openarm:alpha --with openarm_v2,robot_commander=none,cameras,vlm_router_brain,motion_planner`: a v2 on the coordinator that runs manipulation workflows.",
+    "`peppy stack join openarm:alpha@jetson-1 --with openarm_v2,robot_commander=none,cameras,vlm_router_brain@self,motion_planner`: the same v2 on jetson-1, its router brain on the coordinator.",
+    "`peppy stack launch physical --with workflow_control=none`: a new stack with no workflow director and no workflows' endpoint.",
     "`peppy stack join openarm:alpha@jetson-1 --with openarm_v2,robot_commander=none`: led by the headset.",
     "`peppy stack launch physical --join openarm:alpha@jetson-1 --join so101:bravo@jetson-2 --with alpha.openarm_v2`: an OpenArm v2 and an SO-101, both named at launch.",
     "A robot runs on the machine its name is placed on, `OPTION:NAME@CORE_NODE`, else on the coordinator; a word with a machine runs the part of the robot it selects there, such as `--with ai_brain_vla@cn-gpu-box` for the brain.",
@@ -40,14 +44,16 @@
         xr_commander: "teleop/fragments/xr_commander.json5",
       },
     },
-    // The workflows, selected with `--with workflow_control`: the workflow
-    // director, which runs workflows on the robots under robot leases, and
-    // its MCP endpoint, where a client checks workflows and runs them.
+    // The workflows, deployed by this file; `--with workflow_control=none`
+    // switches them off: the workflow director, which runs workflows on the
+    // robots under robot leases, and its MCP endpoint, where a client checks
+    // workflows and runs them.
     {
       name: "workflow_control",
-      cardinality: "zero_or_one",
+      cardinality: "one",
       options: {
         workflow_control: "mcp/fragments/workflow_control.json5",
+        none: "common/fragments/none.json5",
       },
     },
     // Each robot fragment describes itself. The connections between a robot
@@ -109,7 +115,6 @@
             // vlm_router_brain asks a hosted model instead, through the
             // OpenAI-compatible API or with the provider key that the
             // launching shell names, and needs no GPU.
-            // perception_model: the node's own default applies (see the node's peppy.json5, parameter perception_model).
             { target: "brain_inst", when: { brain: ["ai_brain_vla", "vlm_router_brain"], camera_rig: "cameras" },
               set_links: { camera: "chest", geometry: "chest" } },
             // The router brain's aligning model looks through the wrist
@@ -117,16 +122,21 @@
             // arm's camera by these instance ids.
             { target: "brain_inst", when: { brain: "vlm_router_brain", camera_rig: "cameras" },
               add_links: { wrist_cameras: ["wrist_left", "wrist_right"] } },
-            // The router brain aligns its grab and its place with a catalog
-            // model, which looks through the arm's wrist camera and the chest
-            // camera above the item or the spot before the descent; it needs
-            // OPENROUTER_API_KEY in the launching shell, or
-            // OPENAI_COMPATIBLE_API_BASE and OPENAI_COMPATIBLE_API_KEY, the
-            // base address and the key of an OpenAI-compatible API that the
-            // brain then calls every model through. The node's own default,
-            // "scripted", moves with no model call.
+            // The router brain runs on Gemini Robotics-ER for both of its
+            // roles and takes the `any_of` of launch variables that
+            // simulation_mcp writes, so a workflow runs on the robot with
+            // the models and the keys that it ran with in the simulation.
+            // The launcher writes the perception model too, although it is
+            // the node's own default, so a change of that default does not
+            // change the brain of this stack. The description of this file
+            // gives the two sets and the shell that must hold one. The brain
+            // takes launch variables, so it runs on the coordinator.
             { target: "brain_inst", when: { brain: "vlm_router_brain" },
-              set_arguments: { manipulation_model: "gpt-6-astra" } },
+              set_arguments: { perception_model: "gemini-robotics-er-2-preview", manipulation_model: "gemini-robotics-er-2-preview" },
+              set_env_from_launch: { any_of: [
+                ["OPENAI_COMPATIBLE_API_BASE", "OPENAI_COMPATIBLE_API_KEY"],
+                ["GEMINI_API_KEY"],
+              ] } },
             // The router brain plans the arm's transits with the copy's
             // motion planner, and keeps the planner's scene equal to what it
             // holds.
@@ -201,7 +211,12 @@
     },
   ],
 
-  deployments: [],
+  // The file lists no robot: every robot is joined by name. It deploys the
+  // workflow director and its endpoint, so each launch runs them unless a
+  // launch word selects `none`.
+  deployments: [
+    { workflow_control: "workflow_control" },
+  ],
 
   adjustments: [
     // The framework's endpoint serves its fleet target alone: every physical
@@ -209,10 +224,12 @@
     // wired to, so its stack target stays vacant.
     { target: "framework_controls_inst",
       set_daemon_scopes: { stack: { vacant: "physical robots join from the command line, on the machine their hardware is wired to" } } },
-    // A run on the physical robots commands no brain sequence, so a workflow
-    // moves the arms through limb_motion alone: limb_motion is an allowed
-    // contract here, and item_manipulation is not.
+    // A workflow picks up, places and drops items through the brain of an
+    // OpenArm v2 that joins with its camera rig, so item_manipulation is an
+    // allowed contract. An SO-101 has no brain, and an OpenArm joins without
+    // one unless its join selects it: a workflow moves the arm and the
+    // gripper of such a robot through limb_motion, which is allowed too.
     { target: "workflow_director_inst",
-      set_arguments: { allowed_contracts: "robot_identity:v1, limb_state:v1, limb_motion:v1, postures:v1, workspace:v1, item_perception:v1" } },
+      set_arguments: { allowed_contracts: "robot_identity:v1, limb_state:v1, limb_motion:v1, postures:v1, workspace:v1, item_perception:v1, item_manipulation:v1" } },
   ],
 }

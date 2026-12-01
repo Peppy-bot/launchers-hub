@@ -57,9 +57,11 @@ name: Tests
 # launcher, whatever constraint text the refusal quotes. The
 # launches picked among the launchable ones are the plan `launch` runs.
 # The resolve also names the launch variables each launch needs from the
-# shell that launches; for each launcher with planned launches whose
-# combinations need any, the plan holds one more launch of it, run without
-# them, which must be refused.
+# shell that launches; for each launcher with planned launches, where a
+# combination that the runner launches and that joins no copy needs any, the
+# plan holds one more launch of it, run without them, which must be refused.
+# `physical` has no such launch: only the join of an OpenArm with the router
+# brain needs a set there, and that join needs hardware the runner lacks.
 # `launch` checks out the commit `discover` planned from, installs peppy,
 # boots one isolated daemon, whose registry resolves a launcher by name to
 # this checkout, and runs the planned launches one after the other: `peppy
@@ -413,9 +415,9 @@ jobs:
       # LINK_RULES_UNPROVABLE and the link rules alone went unchecked, when
       # those combinations pass, stay out of the plan, and are listed in the
       # run summary under that reason. The plan also holds a refused launch
-      # for each launcher with planned launches whose combinations need
-      # launch variables. The step's output `launches` says whether the plan
-      # holds a launch.
+      # for each launcher with planned launches that has a launchable
+      # combination, with no join, that needs launch variables. The step's
+      # output `launches` says whether the plan holds a launch.
       - name: Plan the combinations this run launches
         id: plan
         if: steps.scope.outputs.any == 'true'

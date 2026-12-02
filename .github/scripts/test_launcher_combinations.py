@@ -246,10 +246,6 @@ SIMULATION_LAUNCHERS = [path for path in ROBOT_LAUNCHERS if path != "physical.js
 #: clock. The MCP launcher turns rendering on as well.
 SERVER_CLOCK = {"target": SERVER, "set_framework": {"clock": "simulation"}}
 RENDERING_ON = {"target": "simulation_inst", "set_arguments": {"cameras_enabled": True}}
-#: What a launcher writes on Waldo under the option of a robot with a lift:
-#: Waldo's drive controls step the lift of the base they lead.
-WALDO_STEPS_THE_LIFT = {"target": "simulation_inst", "when": {"robot_commander": "drive_controls"},
-                        "add_links": {"lift_state": ["backbone_inst"], "lift_motion": ["backbone_inst"]}}
 #: The stack's headset, one instance per launcher with robots.
 HEADSET = "headset_inst"
 #: The guard under which the headset leads a robot: the stack runs one, and
@@ -668,9 +664,7 @@ class SharedRobotBlockTests(unittest.TestCase):
                     }] if (path, option) == ("mcp/simulation_mcp.json5", "openarm_sim") else []
                     self.assertEqual(applier, expected)
         # Rendering is asked for under the robot whose rig runs, except by
-        # the MCP launcher, which turns it on for every copy at the top level;
-        # a robot whose arms ride a lift binds its lift to Waldo's drive
-        # controls.
+        # the MCP launcher, which turns it on for every copy at the top level.
         for path in SIMULATION_LAUNCHERS:
             document = combinations.load_json5(root / path, path)
             for option in ROBOT_LAUNCHERS[path]:
@@ -679,8 +673,7 @@ class SharedRobotBlockTests(unittest.TestCase):
                                   if entry["target"] == "simulation_inst"]
                     rendering = [] if path == "mcp/simulation_mcp.json5" else [
                         RENDERING_ON | {"when": {"camera_rig": "cameras_sim"}}]
-                    lift = [WALDO_STEPS_THE_LIFT] if option in ON_A_LIFT else []
-                    self.assertEqual(simulation, lift + rendering)
+                    self.assertEqual(simulation, rendering)
 
 
 class OptionShapeTests(unittest.TestCase):

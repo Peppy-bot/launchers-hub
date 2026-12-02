@@ -225,7 +225,7 @@ the robots' endpoint show no motor health for it.
 | OpenArm v1 | None: the simulations render a rig on v2 links only, so `cameras_sim` on a v1 is refused |
 | OpenArm v2 | `wrist_left`, `wrist_right`, `chest` |
 | SO-101 | `wrist` |
-| botshare platform | `wrist_left`, `wrist_right` and `head_camera` on the lift's carriage, the OpenArm's chest camera, and the base's `base_camera` (`cameras_sim`) |
+| botshare platform | The arms' wrist cameras `wrist_left` and `wrist_right`, `head_camera` on the lift's carriage and the base's `base_camera` (`cameras_sim`) |
 
 Waldo opens on the scene `default`, which stands no robot of its own, and
 Isaac Sim an empty stage; every robot brings the model its fragment names. A

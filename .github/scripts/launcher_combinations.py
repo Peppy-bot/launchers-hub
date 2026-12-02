@@ -39,13 +39,16 @@ where an `any_of` has a set of two variables or more, one that holds that
 set in part beside the other sets, which must be refused too. A launcher
 whose joins alone need launch variables has no such launch. One planned
 launch of a launcher holds the first set of each `any_of` it needs, so each
-`any_of` comes up once through its first set.
+`any_of` comes up once through its first set. It splits the plan into
+shards, each launched by a job of its own, and keeps together the launches
+of one launcher under one simulation engine, which build the same node
+images.
 
-launch runs the refused launches first, each without the launch variables it
-needs, or with a set held in part: each must be refused, with a message that
-names every variable it lacks, and that says that a set is held in part
-where one is, and must leave the stack's nodes as they were, so it added and
-built none.
+launch takes one shard of the plan. It runs the refused launches first,
+each without the launch variables it needs, or with a set held in part:
+each must be refused, with a message that names every variable it lacks,
+and that says that a set is held in part where one is, and must leave the
+stack's nodes as they were, so it added and built none.
 
 It then runs the planned launches one after the other on the running daemon,
 resetting the stack between them, holds each joined copy to the instances
@@ -59,10 +62,12 @@ The JSON5 subset reader reports unsupported syntax with its file and line.
 """
 
 import argparse
+import collections
 import contextlib
 import enum
 import itertools
 import json
+import math
 import os
 import posixpath
 import re
@@ -1863,6 +1868,109 @@ def read_plan(path):
     )
 
 
+# ---------------------------------------------------------------------------
+# shards: the plan split between the jobs that launch it
+# ---------------------------------------------------------------------------
+
+# The launch job runs as shards, each on a runner of its own, so that no
+# runner runs for the whole plan: AWS interrupts a spot instance that runs
+# for 30 minutes or more about 6 times as often, per job, as one that runs
+# for 5 to 15. The split is an estimate, in minutes, from the launch jobs
+# that ran each launch of a full plan one after the other on one runner.
+#
+# A shard builds the node images of its launches itself, so the launches
+# that share their images stay in one shard: the launches of one launcher
+# under one simulation engine are one group. The first launch of a group
+# builds the images of the group, which took from 2 to 20 minutes in each
+# measured run, and each launch after it takes from 0.3 to 0.5 minutes. A
+# refused launch builds nothing, but counts as a launch.
+GROUP_MINUTES = 6
+LAUNCH_MINUTES = 0.5
+# The estimate that one shard holds at most, where the number of groups
+# and MAX_SHARDS permit. A shard also pays for its setup (the peppy
+# install, the hub clones, the daemon boot), which is a few minutes.
+SHARD_TARGET_MINUTES = 25
+# Each shard is a runner and a sticky disk of its own, so the number of
+# shards is limited. A full plan estimates from 160 to 180 minutes, in 13
+# groups: 7 or 8 shards keep it near the target.
+MAX_SHARDS = 8
+
+# The launch word whose option names the simulation engine of a launch.
+SIMULATION_AXIS = "simulation"
+
+
+def shard_group(launch):
+    """The group of a launch, planned or refused: its launcher and the
+    simulation engine its words select, empty where they select none."""
+    engine = next(
+        (
+            option
+            for axis, _, option in (word.partition("=") for word in launch.words.split(","))
+            if axis == SIMULATION_AXIS
+        ),
+        "",
+    )
+    return launch.launcher, engine
+
+
+def group_minutes(plan):
+    """The estimate of each group of `plan`, group to minutes."""
+    launches = collections.Counter(shard_group(entry) for entry in plan.refused + plan.launches)
+    return {group: GROUP_MINUTES + LAUNCH_MINUTES * count for group, count in launches.items()}
+
+
+def shard_count(plan):
+    """How many shards launch `plan`: enough to keep each near
+    SHARD_TARGET_MINUTES, one at least, and at most MAX_SHARDS and one for
+    each group. An empty plan has no shard."""
+    minutes = group_minutes(plan)
+    if not minutes:
+        return 0
+    wanted = math.ceil(sum(minutes.values()) / SHARD_TARGET_MINUTES)
+    return max(1, min(MAX_SHARDS, len(minutes), wanted))
+
+
+def split_plan(plan, count):
+    """`plan` split into `count` plans, one for each shard. Each group goes
+    whole to the shard with the lowest estimate so far, the group with the
+    highest estimate first; between equals, the group with the lowest key
+    goes first, to the shard with the lowest index. So the same plan always
+    gives the same split. Each shard keeps the order of the plan, so it runs
+    its refused launches first, on a stack that holds no launch yet. Where
+    `count` is above the number of groups, the shards past them are empty."""
+    minutes = group_minutes(plan)
+    loads = [0.0] * count
+    shard_of = {}
+    for group in sorted(minutes, key=lambda group: (-minutes[group], group)):
+        shard = min(range(count), key=lambda index: (loads[index], index))
+        loads[shard] += minutes[group]
+        shard_of[group] = shard
+    shards = [Plan([], []) for _ in range(count)]
+    for entry in plan.refused:
+        shards[shard_of[shard_group(entry)]].refused.append(entry)
+    for entry in plan.launches:
+        shards[shard_of[shard_group(entry)]].launches.append(entry)
+    return shards
+
+
+def shards_summary(shards):
+    """The run summary's account of the split: for each shard, its
+    launches, its groups and its estimate."""
+    rows = []
+    for index, shard in enumerate(shards):
+        minutes = group_minutes(shard)
+        groups = ", ".join(
+            f"{launcher} ({engine})" if engine else launcher for launcher, engine in sorted(minutes)
+        )
+        rows.append((
+            str(index),
+            str(len(shard.refused) + len(shard.launches)),
+            groups,
+            f"{sum(minutes.values()):g} min",
+        ))
+    return markdown_table("Launch shards", ("shard", "launches", "groups", "estimate"), rows)
+
+
 def candidates_in_scope(scope, inventory, resolutions, base_root, skips):
     """The combinations a run of this scope plans. A changed scope reaches the
     launchers whose files hold a changed file: the base tree resolves those
@@ -1934,16 +2042,23 @@ def command_plan(root, scope_path, base_root, skips_path, plan_path):
     refused = refused_launches(
         candidates, resolutions, {launch.launcher for launch in launches}
     )
-    write_plan(Plan(refused, launches), plan_path)
+    plan = Plan(refused, launches)
+    write_plan(plan, plan_path)
+    count = shard_count(plan)
 
     append_to_env_file(
         "GITHUB_STEP_SUMMARY",
         plan_summary(
             candidates, in_scope, resolutions, by_key, selected, units_by_key, unprovable
         )
-        + refused_summary(refused),
+        + refused_summary(refused)
+        + (shards_summary(split_plan(plan, count)) if launches else ""),
     )
-    append_to_env_file("GITHUB_OUTPUT", f"launches={'true' if launches else 'false'}\n")
+    append_to_env_file(
+        "GITHUB_OUTPUT",
+        f"launches={'true' if launches else 'false'}\n"
+        f"shards={json.dumps(list(range(count)))}\n",
+    )
 
 
 def launches_of(selected, by_key, resolutions, variables):
@@ -2516,11 +2631,14 @@ def launch_all(launches, run, stand_times):
     return outcomes
 
 
-def command_launch(plan_path, clock=time.monotonic):
-    """The refused launches of the plan first, on the daemon whose stack
-    holds no launch yet, then its launches."""
+def command_launch(plan_path, shard, shards, clock=time.monotonic):
+    """The launches of shard `shard` of the plan split into `shards`: its
+    refused launches first, on the daemon whose stack holds no launch yet,
+    then its launches."""
+    if not 0 <= shard < shards:
+        raise SystemExit(f"shard {shard} is not one of the {shards} shards of the plan")
     stand_times = StandTimes(clock)
-    plan = read_plan(plan_path)
+    plan = split_plan(read_plan(plan_path), shards)[shard]
     outcomes = launch_all(plan.refused + plan.launches, run_peppy, stand_times)
     rows = [
         (outcome.label, f"{outcome.status.value} {sanitize(outcome.detail)}".strip())
@@ -2529,7 +2647,8 @@ def command_launch(plan_path, clock=time.monotonic):
     passed = sum(outcome.status in (Status.PASSED, Status.REFUSED) for outcome in outcomes)
     append_to_env_file(
         "GITHUB_STEP_SUMMARY",
-        f"\n{passed} of {len(outcomes)} launches went as planned.\n"
+        f"\nShard {shard} of the {shards} shards: "
+        f"{passed} of {len(outcomes)} launches went as planned.\n"
         + markdown_table("Launches", ("combination", "result"), rows)
         + stand_summary(stand_times.times),
     )
@@ -2567,6 +2686,8 @@ def main():
         "launch", help="launch every planned combination start to end on the running daemon"
     )
     launch_parser.add_argument("--plan", required=True, help="the launches `plan` wrote")
+    launch_parser.add_argument("--shard", type=int, required=True, help="the shard this job launches, from 0")
+    launch_parser.add_argument("--shards", type=int, required=True, help="how many shards launch the plan")
 
     args = parser.parse_args()
     try:
@@ -2577,7 +2698,7 @@ def main():
         elif args.command == "plan":
             command_plan(args.root, args.scope, args.base_root, args.skips, args.plan)
         else:
-            command_launch(args.plan)
+            command_launch(args.plan, args.shard, args.shards)
     except Json5Error as error:
         print(f"error: {error}", file=sys.stderr)
         raise SystemExit(1)

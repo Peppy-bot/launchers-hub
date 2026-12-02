@@ -4131,7 +4131,7 @@ class LaunchVariableTests(unittest.TestCase):
                 "fleet without GEMINI_API_KEY", "fleet", "", False, [], ["GEMINI_API_KEY"])])
             self.assertIn("### 🔑 Launches without their launch variables (1)", summary)
             self.assertIn("- fleet without GEMINI_API_KEY\n", summary)
-            self.assertEqual(outputs, "launches=true\n")
+            self.assertEqual(outputs, "launches=true\nshards=[0]\n")
 
     def test_the_refused_launch_is_the_first_launch_that_needs_the_most_launch_variables(self):
         answers = {
@@ -4173,21 +4173,21 @@ class LaunchVariableTests(unittest.TestCase):
                 [("fleet", [], every_name)])
             self.assertEqual(plan.refused, [])
             self.assertNotIn("Launches without their launch variables", summary)
-            self.assertEqual(outputs, "launches=true\n")
+            self.assertEqual(outputs, "launches=true\nshards=[0]\n")
 
     def test_a_launcher_whose_combinations_need_no_launch_variable_has_no_refused_launch(self):
         with planned_whole({"sim": simulation_launcher("mujoco")}) as (_, plan, summary, outputs):
             self.assertEqual(plan.refused, [])
             self.assertEqual([launch.launch_variables for launch in plan.launches], [[]])
             self.assertNotIn("Launches without their launch variables", summary)
-            self.assertEqual(outputs, "launches=true\n")
+            self.assertEqual(outputs, "launches=true\nshards=[0]\n")
 
     def test_a_launcher_with_no_planned_launch_has_no_refused_launch(self):
         launchers = {"sim": simulation_launcher("mujoco")}
         answers = {("sim.json5", "", "", ""): needing(resolved_plan("sim_mujoco:v1"), "GEMINI_API_KEY")}
         with planned_whole(launchers, answers, CHANGED, launchers, answers) as (_, plan, _summary, outputs):
             self.assertEqual(plan, combinations.Plan([], []))
-            self.assertEqual(outputs, "launches=false\n")
+            self.assertEqual(outputs, "launches=false\nshards=[]\n")
 
 
 #: What `peppy stack launch` of a launcher whose brain takes GEMINI_API_KEY
@@ -4623,7 +4623,7 @@ class LaunchTests(unittest.TestCase):
                     patch.dict(combinations.os.environ, {"GITHUB_STEP_SUMMARY": str(summary)}), \
                     contextlib.redirect_stdout(io.StringIO()):
                 try:
-                    combinations.command_launch(plan, peppy.clock)
+                    combinations.command_launch(plan, 0, 1, peppy.clock)
                     code = 0
                 except SystemExit as exit:
                     code = exit.code
@@ -4692,6 +4692,140 @@ class LaunchTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             combinations.write_plan(plan, Path(directory) / "plan.json")
             self.assertEqual(combinations.read_plan(Path(directory) / "plan.json"), plan)
+
+    def test_the_job_launches_its_shard_alone(self):
+        # Two groups of equal estimates: fleet goes to shard 0 by its key,
+        # rust_robot to shard 1.
+        peppy = FakePeppy()
+        launches = [a_launch("fleet"), a_launch("rust_robot")]
+        with tempfile.TemporaryDirectory() as directory:
+            plan, summary = Path(directory) / "plan.json", Path(directory) / "summary.md"
+            combinations.write_plan(combinations.Plan([], launches), plan)
+            with patch.object(combinations, "run_peppy", peppy), \
+                    patch.dict(combinations.os.environ, {"GITHUB_STEP_SUMMARY": str(summary)}), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                combinations.command_launch(plan, 1, 2, peppy.clock)
+            self.assertIn("Shard 1 of the 2 shards: 1 of 1 launches went as planned.", summary.read_text())
+        self.assertEqual([argv[3] for argv in peppy.commands if argv[2] == "launch"], ["rust_robot"])
+
+    def test_a_shard_that_is_not_one_of_the_plan_stops_the_job(self):
+        for shard, shards in ((2, 2), (-1, 2), (0, 0)):
+            with self.subTest(shard=shard, shards=shards), tempfile.TemporaryDirectory() as directory:
+                plan = Path(directory) / "plan.json"
+                combinations.write_plan(combinations.Plan([], [a_launch("fleet")]), plan)
+                with self.assertRaises(SystemExit) as stopped:
+                    combinations.command_launch(plan, shard, shards)
+                self.assertIn("is not one of the", str(stopped.exception))
+
+
+def a_group(launcher, engine, count):
+    """`count` launches of `launcher` under the simulation `engine`, or with
+    no simulation word where `engine` is empty."""
+    return [
+        a_launch(launcher, ",".join(word for word in (f"simulation={engine}" if engine else "", f"robot=r{index}") if word))
+        for index in range(count)
+    ]
+
+
+def entries(plan):
+    return plan.refused + plan.launches
+
+
+class ShardTests(unittest.TestCase):
+    def test_a_launch_is_grouped_by_its_launcher_and_simulation_engine(self):
+        self.assertEqual(combinations.shard_group(a_launch("fleet", "simulation=waldo,teleop=xr")),
+                         ("fleet", "waldo"))
+        self.assertEqual(combinations.shard_group(a_launch("fleet", "teleop=xr,simulation=mujoco")),
+                         ("fleet", "mujoco"))
+        # A copy's own axis named like the engine's is not the engine.
+        self.assertEqual(combinations.shard_group(a_launch("fleet", "alpha.simulation=waldo")), ("fleet", ""))
+        self.assertEqual(combinations.shard_group(a_launch("rust_robot")), ("rust_robot", ""))
+        self.assertEqual(combinations.shard_group(a_refused_launch(words="simulation=waldo")),
+                         ("simulation_mcp", "waldo"))
+
+    def test_an_empty_plan_has_no_shard(self):
+        empty = combinations.Plan([], [])
+        self.assertEqual(combinations.shard_count(empty), 0)
+        self.assertEqual(combinations.split_plan(empty, 0), [])
+        self.assertEqual(combinations.split_plan(empty, 2), [empty, empty])
+
+    def test_the_count_keeps_each_shard_near_the_target(self):
+        # 6 + 0.5 * 4 = 8 minutes for each group.
+        def plan_of(groups):
+            return combinations.Plan([], [launch for index in range(groups) for launch in a_group(f"l{index}", "", 4)])
+
+        self.assertEqual(combinations.shard_count(plan_of(1)), 1)
+        # 3 groups, 24 minutes: one shard holds them.
+        self.assertEqual(combinations.shard_count(plan_of(3)), 1)
+        # 4 groups, 32 minutes: two shards.
+        self.assertEqual(combinations.shard_count(plan_of(4)), 2)
+        self.assertEqual(combinations.shard_count(plan_of(40)), combinations.MAX_SHARDS)
+        # One group of 100 launches, 56 minutes, stays one shard.
+        self.assertEqual(combinations.shard_count(combinations.Plan([], a_group("big", "waldo", 100))), 1)
+
+    def test_each_launch_is_in_exactly_one_shard_and_each_group_whole(self):
+        plan = combinations.Plan(
+            [a_refused_launch(words="simulation=waldo"), a_refused_launch("fleet", words="simulation=mujoco")],
+            a_group("fleet", "mujoco", 30) + a_group("fleet", "waldo", 29) + a_group("simulation_mcp", "waldo", 28)
+            + a_group("botshare", "waldo", 12) + a_group("rust_robot", "", 1) + a_group("physical", "", 1),
+        )
+        for count in range(1, 8):
+            with self.subTest(count=count):
+                shards = combinations.split_plan(plan, count)
+                self.assertEqual(len(shards), count)
+                self.assertEqual(
+                    sorted(entry.label for shard in shards for entry in entries(shard)),
+                    sorted(entry.label for entry in entries(plan)),
+                )
+                for group in {combinations.shard_group(entry) for entry in entries(plan)}:
+                    holding = [index for index, shard in enumerate(shards)
+                               if any(combinations.shard_group(entry) == group for entry in entries(shard))]
+                    self.assertEqual(len(holding), 1, group)
+
+    def test_a_shard_keeps_the_order_of_the_plan_refused_launches_first(self):
+        refused = a_refused_launch(words="simulation=waldo")
+        launches = a_group("simulation_mcp", "waldo", 3)
+        [shard] = combinations.split_plan(combinations.Plan([refused], launches), 1)
+        self.assertEqual(shard, combinations.Plan([refused], launches))
+
+    def test_the_largest_group_goes_first_to_the_least_loaded_shard(self):
+        # Estimates: a 26, b 21, c 16, d 11, e 11.
+        plan = combinations.Plan([], a_group("e", "", 10) + a_group("d", "", 10) + a_group("c", "", 20)
+                                 + a_group("b", "", 30) + a_group("a", "", 40))
+        shards = combinations.split_plan(plan, 2)
+        self.assertEqual(
+            [sorted({entry.launcher for entry in entries(shard)}) for shard in shards],
+            # a (26) to shard 0, b (21) to 1, c (16) to 1 (21 < 26), d (11) to 0
+            # (26 < 37), e (11) to 0 (37 = 37, the lower index).
+            [["a", "d", "e"], ["b", "c"]],
+        )
+
+    def test_the_same_plan_always_gives_the_same_split(self):
+        plan = combinations.Plan([], a_group("x", "", 4) + a_group("y", "", 4) + a_group("z", "", 4))
+        first = combinations.split_plan(plan, 2)
+        self.assertEqual(combinations.split_plan(plan, 2), first)
+        # Groups of equal estimates go by their key, and shards of equal
+        # estimates by their index: x to shard 0, y to 1, z to 0.
+        self.assertEqual([sorted({entry.launcher for entry in entries(shard)}) for shard in first],
+                         [["x", "z"], ["y"]])
+
+    def test_the_summary_names_the_groups_and_the_estimate_of_each_shard(self):
+        plan = combinations.Plan([], a_group("fleet", "waldo", 2) + a_group("rust_robot", "", 1))
+        summary = combinations.shards_summary(combinations.split_plan(plan, 2))
+        self.assertIn("### Launch shards (2)", summary)
+        self.assertIn("| 0 | 2 | fleet (waldo) | 7 min |", summary)
+        self.assertIn("| 1 | 1 | rust_robot | 6.5 min |", summary)
+
+    def test_the_plan_step_outputs_one_shard_for_each_matrix_job(self):
+        launchers = {"sim": simulation_launcher("mujoco", "waldo")}
+        answers = {
+            ("sim.json5", "simulation=mujoco", "", ""): resolved_plan("sim_mujoco:v1"),
+            ("sim.json5", "simulation=waldo", "", ""): resolved_plan("waldo:v1"),
+        }
+        with planned_whole(launchers, answers) as (_, plan, summary, outputs):
+            count = combinations.shard_count(plan)
+            self.assertEqual(outputs, f"launches=true\nshards={json.dumps(list(range(count)))}\n")
+            self.assertIn(f"### Launch shards ({count})", summary)
 
 
 if __name__ == "__main__":

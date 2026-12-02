@@ -363,8 +363,10 @@ and launches a subset of the ones its runner can run, joining and removing
 the planned copy: the launches that, between them, run every configured node
 instance those combinations deploy and every pair of instances any of them
 runs side by side, with every launcher launched at least once and every
-robot joined plain at least once. The launches run one after the other in
-one job, on one daemon, the stack reset between them. A pull request that
+robot joined plain at least once. The plan is split into shards, each a
+job of its own that keeps together the launches of one launcher under one
+simulation engine; the launches of a shard run one after the other on one
+daemon, the stack reset between them. A pull request that
 changes launcher files alone launches from the combinations whose resolved
 plan differs from the base tree's; the run summary names every combination
 left out and the launches that stand for it.
@@ -397,8 +399,8 @@ stands the robot. The launch job times each launch and join that stands a
 robot, under Waldo and MuJoCo, and the run summary lists each wall time
 against the stand budget of 174.5 s, `robot_initializer`'s setup budget
 less the time it keeps for its leave report: cold for the first stand of a
-model in an engine in the job, when Waldo fetches the files of the model
-that no earlier run fetched into its asset store on the job's sticky disk,
+model in an engine in the shard, when Waldo fetches the files of the model
+that no earlier run fetched into its asset store on the shard's sticky disk,
 and warm after it. The wall time also holds the images the command built
 and the start of its other instances, so it is an upper bound of the stand.
 The times are a report: they fail nothing.

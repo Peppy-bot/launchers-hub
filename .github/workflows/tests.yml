@@ -579,7 +579,7 @@ jobs:
 
       # The action unpacks the whole peppy release archive under RUNNER_TEMP
       # and puts its bin on PATH: the daemon needs the bundled layout around
-      # the binary (zenohd, and the apptainer install under bin/apptainer
+      # the binary (honezd, and the apptainer install under bin/apptainer
       # that a later step readies). It exports the PEPPY_HOME the daemon
       # below takes as its data root and writes there the registry the daemon
       # reads: this checkout as the launchers-hub entry, so a launch by name

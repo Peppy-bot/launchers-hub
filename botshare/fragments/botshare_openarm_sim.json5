@@ -11,11 +11,12 @@
 //
 // base_motion's, lift_motion's, limb_motion's and postures' goals drive it,
 // from the robots' MCP endpoint when the launcher runs one. A person drives
-// it by hand: its base on drive_link and its lift by steps, through Waldo's
-// drive controls (robot_commander drive_controls) or the browser panel
-// (robot_commander web_commander), which streams the arms too, or through
-// the stack's headset, which leads the arms of a robot with no commander of
-// its own and, while no navigator runs, its base and its lift.
+// it by hand: its base on drive_link through Waldo's drive controls
+// (robot_commander drive_controls); its base on drive_link and its lift by
+// steps through the browser panel (robot_commander web_commander), which
+// streams the arms too, or through the stack's headset, which leads the arms
+// of a robot with no commander of its own and, while no navigator runs, its
+// base and its lift.
 // base_navigation's goals drive the base through its navigator when the
 // navigator axis selects one, the navigator's grid reading the base's camera
 // and the lidar the robot runs. The base has one leader on drive_link, so
@@ -24,9 +25,9 @@
 // This file writes only the instances it deploys. The launcher's simulation
 // axis supplies simulation_inst, and the launcher that selects this robot
 // wires it to the stack: the MCP endpoint's slots, what the stack's headset
-// and Waldo's drive controls reach of it, and the links and values that its
-// commander, recorder, brain and motion planner, files the robot shares with
-// the OpenArm, and its navigator take on this robot.
+// reaches of it, and the links and values that its commander, recorder,
+// brain and motion planner, files the robot shares with the OpenArm, and its
+// navigator take on this robot.
 {
   peppy_schema: "launcher_fragment/v1",
 
@@ -209,11 +210,11 @@
 
   components: [
     {
-      // The robot's own commander, which leads the base on drive_link and
-      // steps the lift: drive_controls, the drive controls on Waldo's page;
-      // web_commander, the browser panel, which also streams the arms and
-      // the grippers; `none` gives none, and the stack's headset leads the
-      // robot when the launch runs one.
+      // The robot's own commander, which leads the base on drive_link:
+      // drive_controls, the drive controls on Waldo's page; web_commander,
+      // the browser panel, which also steps the lift and streams the arms
+      // and the grippers; `none` gives none, and the stack's headset leads
+      // the robot, and steps its lift, when the launch runs one.
       name: "robot_commander", role: "robot_commander",
       options: {
         none: "../../common/fragments/none.json5",

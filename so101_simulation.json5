@@ -251,12 +251,13 @@
     // the bounds of a run count simulated time; its endpoint reads the same
     // clock as the director it binds.
     { target: ["workflow_director_inst", "workflow_controls_inst"], set_framework: { clock: "simulation" } },
-    // alpha is an SO-101, which has no brain: a workflow moves its arm and
-    // its gripper through limb_motion alone. So limb_motion is an allowed
-    // contract here, beside the skills of the fragment, which an OpenArm
-    // that joins with a brain answers.
+    // alpha is an SO-101, which has no brain: a workflow reads its arm and
+    // its gripper through limb_state and moves them through limb_motion
+    // alone. So limb_state and limb_motion are allowed contracts here,
+    // beside the skills of the fragment, which an OpenArm that joins with a
+    // brain answers.
     { target: "workflow_director_inst",
-      set_arguments: { allowed_contracts: "robot_identity:v1, limb_state:v1, limb_motion:v1, postures:v1, workspace:v1, item_perception:v1, item_manipulation:v1" } },
+      set_arguments: { allowed_contracts: "limb_state:v1, limb_motion:v1, item_perception:v1, item_manipulation:v1" } },
     // The framework's endpoint serves its fleet target alone: this file
     // offers an MCP client no robot to add, so its stack target stays
     // vacant, and every robot joins from the command line.

@@ -8,9 +8,10 @@
 // robot: its daemon target fleet gives it the listing (list and changes),
 // the pinned contract documents (contract), the leases (lease) and the move
 // check before each call that moves a robot (check_move). allowed_contracts
-// names the contracts that runs may command and observe: the skills of the
-// robots of the hubs. limb_motion is not one of them: a workflow commands the
-// skills of a robot, not its arm and gripper moves. The director declares no
+// names the contracts that runs may command and observe: item_perception and
+// item_manipulation, the skills of the brain of a robot. limb_motion is not
+// one of them: a workflow commands the skills of a robot, not its arm and
+// gripper moves. The director declares no
 // core_node, so it runs on the coordinator, as an instance serving a daemon
 // target must. It keeps the journal of each run in journal_root, a directory
 // of the coordinator's disk that outlives its container and each launch.
@@ -21,8 +22,9 @@
 // deploys it beside a `none` option, so `--with workflow_control=none`
 // switches it off. so101_simulation serves it with `--with workflow_control`
 // and binds the director to the simulation's clock. physical and
-// so101_simulation each set their own allowed_contracts, with limb_motion,
-// through which a workflow moves a robot that has no brain.
+// so101_simulation each set their own allowed_contracts, with limb_state and
+// limb_motion, through which a workflow reads and moves a robot that has no
+// brain.
 {
   peppy_schema: "launcher_fragment/v1",
 
@@ -33,7 +35,7 @@
         {
           instance_id: "workflow_director_inst",
           arguments: {
-            allowed_contracts: "robot_identity:v1, limb_state:v1, postures:v1, workspace:v1, item_perception:v1, item_manipulation:v1",
+            allowed_contracts: "item_perception:v1, item_manipulation:v1",
             poll_s: 0.5,
             cancel_timeout_s: 10,
             journal_root: "/var/tmp/peppy_workflow_director",

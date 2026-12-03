@@ -1,0 +1,31 @@
+// The lease holder of a local program that moves robots over the robots'
+// MCP endpoint, such as the Intelligence Brain, which holds no lease of its
+// own as an MCP client: brain_lease takes, opens and releases the lease of a
+// robot on request, over HTTP at http://127.0.0.1:8911 (POST /hold, POST
+// /release, GET /status). While it holds the lease of a robot, the moves of
+// the robots' endpoint on that robot pass the move check, and every client
+// that takes a lease of its own (a workflow run, the applier of worlds, a
+// join under the robot's name) is refused with `leased`, naming
+// brain_lease_inst and the name of the task.
+//
+// The node declares no core_node, so it runs on the coordinator, as an
+// instance serving a daemon target must. Its daemon target fleet takes the
+// fleet listing (list) and the leases (lease, which gives take, release,
+// open and close).
+{
+  peppy_schema: "launcher_fragment/v1",
+
+  deployments: [
+    {
+      source: { name: "brain_lease", tag: "v1" },
+      instances: [
+        {
+          instance_id: "brain_lease_inst",
+          // The port of the HTTP API on 127.0.0.1.
+          arguments: { http_port: 8911 },
+          daemon_scopes: { fleet: { members: ["list", "lease"] } },
+        },
+      ],
+    },
+  ],
+}

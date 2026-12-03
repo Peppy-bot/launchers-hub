@@ -421,7 +421,7 @@ The times are a report: they fail nothing.
 | `openarm/fragments/lerobot_recorder.json5`, `so101/fragments/lerobot_recorder.json5` | The family's recorder: its rate and the limbs it films |
 | `simulation/fragments/` | The simulations, the Isaac viewer, and the scene commander, which binds its lighting, daylight, materials and camera panels to Waldo |
 | `common/fragments/none.json5` | The empty option, which deploys nothing, so an axis carrying it can be switched off |
-| `mcp/` | The four MCP endpoints, the framework's (`fragments/framework_controls.json5`, with the scope of its `fleet` target), the robots' (`fragments/robot_control.json5`), the simulated world's (`fragments/world_control.json5`) and the workflows' with the workflow director (`fragments/workflow_control.json5`), the launcher whose robots are driven over MCP and from the stack's headset by default, and the guide to the endpoints and clients |
+| `mcp/` | The four MCP endpoints, the framework's (`fragments/framework_controls.json5`, with the scope of its `fleet` target), the robots' (`fragments/robot_control.json5`) with the lease holder of a local MCP program (`fragments/brain_lease.json5`), the simulated world's (`fragments/world_control.json5`) and the workflows' with the workflow director (`fragments/workflow_control.json5`), the launcher whose robots are driven over MCP and from the stack's headset by default, and the guide to the endpoints and clients |
 
 OpenArm's web commander references OpenArm interfaces, so its fragment
 stays under `openarm/fragments/`. The stack's headset is shared by both
@@ -432,7 +432,7 @@ whose command surface is MCP lives under `mcp/` and composes the same robot
 and simulation fragments as the others. Any axis can carry the empty option,
 so it sits under `common/fragments/`.
 
-Fragment paths are relative to the file that names them: the launcher's directory for its options, the fragment's for the options of its own axes. A repository launcher can reference siblings, such as `../simulation/fragments/mujoco.json5`. The nearest valid `peppy_repository.json5` defines the boundary; parent traversal and symlinks must stay within it. Standalone launchers are confined to their own directory. A fragment file is named for the option that selects it, and a simulated variant of an option takes the `_sim` suffix: `openarm` and `openarm_sim`, `so101` and `so101_sim`, `cameras` and `cameras_sim`. An option that names several files names its own last: the `robot_control` option of each launcher names `framework_controls.json5`, then `robot_control.json5`.
+Fragment paths are relative to the file that names them: the launcher's directory for its options, the fragment's for the options of its own axes. A repository launcher can reference siblings, such as `../simulation/fragments/mujoco.json5`. The nearest valid `peppy_repository.json5` defines the boundary; parent traversal and symlinks must stay within it. Standalone launchers are confined to their own directory. A fragment file is named for the option that selects it, and a simulated variant of an option takes the `_sim` suffix: `openarm` and `openarm_sim`, `so101` and `so101_sim`, `cameras` and `cameras_sim`. An option that names several files names its own last: the `robot_control` option of each launcher names `framework_controls.json5`, then `robot_control.json5` (`simulation_mcp` names `brain_lease.json5` between them).
 
 After adding or moving a launcher, run `peppy repo index .` and commit the
 index. Fragments use `launcher_fragment/v1` and are excluded from the

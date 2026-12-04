@@ -224,12 +224,13 @@
     // wired to, so its stack target stays vacant.
     { target: "framework_controls_inst",
       set_daemon_scopes: { stack: { vacant: "physical robots join from the command line, on the machine their hardware is wired to" } } },
-    // A workflow picks up, places and drops items through the brain of an
-    // OpenArm v2 that joins with its camera rig, so item_manipulation is an
-    // allowed contract. An SO-101 has no brain, and an OpenArm joins without
-    // one unless its join selects it: a workflow moves the arm and the
-    // gripper of such a robot through limb_motion, which is allowed too.
+    // A workflow finds, picks up, places and drops items through the brain
+    // of an OpenArm v2 that joins with its camera rig, so item_perception and
+    // item_manipulation are allowed contracts. An SO-101 has no brain, and an
+    // OpenArm joins without one unless its join selects it: a workflow reads
+    // the arm and the gripper of such a robot through limb_state and moves
+    // them through limb_motion, which are allowed too.
     { target: "workflow_director_inst",
-      set_arguments: { allowed_contracts: "robot_identity:v1, limb_state:v1, limb_motion:v1, postures:v1, workspace:v1, item_perception:v1, item_manipulation:v1" } },
+      set_arguments: { allowed_contracts: "limb_state:v1, limb_motion:v1, item_perception:v1, item_manipulation:v1" } },
   ],
 }

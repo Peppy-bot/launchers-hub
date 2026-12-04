@@ -269,19 +269,17 @@ WORKFLOW_ENDPOINT = "workflow_controls_inst"
 #: The launchers whose director and its endpoint read the simulation's clock.
 DIRECTOR_ON_THE_SIMULATION_CLOCK = ["mcp/simulation_mcp.json5", "so101_simulation.json5"]
 DIRECTOR_CLOCK = {"target": [DIRECTOR, WORKFLOW_ENDPOINT], "set_framework": {"clock": "simulation"}}
-#: The contracts of the director of the workflow fragment: the skills of a
-#: robot, the manipulation of its brain among them.
-SKILL_CONTRACTS = ["robot_identity:v1", "limb_state:v1", "postures:v1", "workspace:v1",
-                   "item_perception:v1", "item_manipulation:v1"]
-#: The contracts of the director of so101_simulation and of physical: the
-#: skills and limb_motion, which moves the arm and the gripper of a robot
-#: with no brain.
-SKILL_AND_LIMB_MOTION_CONTRACTS = ["robot_identity:v1", "limb_state:v1", "limb_motion:v1", "postures:v1",
-                                   "workspace:v1", "item_perception:v1", "item_manipulation:v1"]
+#: The contracts of the director of the workflow fragment: the skills of the
+#: brain of a robot, its perception and its manipulation.
+SKILL_CONTRACTS = ["item_perception:v1", "item_manipulation:v1"]
+#: The contracts of the director of so101_simulation and of physical:
+#: limb_state and limb_motion, which read and move the arm and the gripper
+#: of a robot with no brain, and the skills.
+SKILL_AND_LIMB_CONTRACTS = ["limb_state:v1", "limb_motion:v1", *SKILL_CONTRACTS]
 #: What so101_simulation and physical write for the contracts of their
 #: director.
-DIRECTOR_ALLOWS_LIMB_MOTION = {"target": DIRECTOR, "set_arguments": {
-    "allowed_contracts": ", ".join(SKILL_AND_LIMB_MOTION_CONTRACTS)}}
+DIRECTOR_ALLOWS_THE_LIMBS = {"target": DIRECTOR, "set_arguments": {
+    "allowed_contracts": ", ".join(SKILL_AND_LIMB_CONTRACTS)}}
 #: What every simulation launcher with robots writes at its top level for
 #: the headset: its clock, and Waldo's panel showing it.
 HEADSET_WIRING = [
@@ -1976,7 +1974,7 @@ class CombinationsTests(unittest.TestCase):
                     ([RENDERING_ON] if path == "mcp/simulation_mcp.json5" else [])
                     + [SERVER_CLOCK]
                     + ([DIRECTOR_CLOCK] if path in DIRECTOR_ON_THE_SIMULATION_CLOCK else [])
-                    + ([DIRECTOR_ALLOWS_LIMB_MOTION] if path == "so101_simulation.json5" else [])
+                    + ([DIRECTOR_ALLOWS_THE_LIMBS] if path == "so101_simulation.json5" else [])
                     + HEADSET_WIRING
                 )
                 self.assertEqual(
@@ -1987,7 +1985,7 @@ class CombinationsTests(unittest.TestCase):
         # test_the_workflow_axis_deploys_the_director_and_its_endpoint says
         # why these contracts.
         self.assertEqual(
-            [a for a in physical["adjustments"] if "set_daemon_scopes" not in a], [DIRECTOR_ALLOWS_LIMB_MOTION])
+            [a for a in physical["adjustments"] if "set_daemon_scopes" not in a], [DIRECTOR_ALLOWS_THE_LIMBS])
         # It lists no robot, and deploys the workflows.
         self.assertEqual(physical["deployments"], [{"workflow_control": "workflow_control"}])
         # Every rig is listed: color and depth on hardware, where neither
@@ -2025,8 +2023,8 @@ class CombinationsTests(unittest.TestCase):
         self.assertEqual(instance["daemon_scopes"], {"fleet": {"members": ["list", "contract", "changes", "lease", "check_move"]}})
         self.assertNotIn("links", instance)
         self.assertNotIn("core_node", instance)
-        # A run in a simulation commands the skills of a robot, the brain's
-        # manipulation among them, and no arm or gripper move of limb_motion.
+        # A run in a simulation commands the skills of the brain of a robot,
+        # and no arm or gripper move of limb_motion.
         self.assertEqual(contracts_of(instance["arguments"]), SKILL_CONTRACTS)
         self.assertNotIn("adjustments", fragment)
         # The MCP launcher does not set the contracts of its director, which
@@ -2035,18 +2033,20 @@ class CombinationsTests(unittest.TestCase):
         mcp_launcher = combinations.load_json5(root / "mcp/simulation_mcp.json5", "mcp/simulation_mcp.json5")
         self.assertEqual(director_contracts_set(mcp_launcher), [])
         # The SO-101 of so101_simulation has no brain: its director allows
-        # limb_motion, the one way a workflow moves that arm and that
-        # gripper, beside the skills that an OpenArm with a brain answers.
+        # limb_state and limb_motion, the one way a workflow reads and moves
+        # that arm and that gripper, beside the skills that an OpenArm with
+        # a brain answers. It allows neither postures nor workspace.
         so101_launcher = combinations.load_json5(root / "so101_simulation.json5", "so101_simulation.json5")
-        self.assertEqual(director_contracts_set(so101_launcher), [SKILL_AND_LIMB_MOTION_CONTRACTS])
+        self.assertEqual(director_contracts_set(so101_launcher), [SKILL_AND_LIMB_CONTRACTS])
         # A physical OpenArm v2 that joins with its rig and a brain answers
         # the skills, so a workflow picks up, places and drops items there
         # through the manipulation of the brain. An SO-101 has no brain, and
         # an OpenArm joins without one unless its join selects it: the
-        # director of physical allows limb_motion too, the one way a
-        # workflow moves the arm and the gripper of such a robot.
+        # director of physical allows limb_state and limb_motion too, the
+        # one way a workflow reads and moves the arm and the gripper of such
+        # a robot.
         physical = combinations.load_json5(root / "physical.json5", "physical.json5")
-        self.assertEqual(director_contracts_set(physical), [SKILL_AND_LIMB_MOTION_CONTRACTS])
+        self.assertEqual(director_contracts_set(physical), [SKILL_AND_LIMB_CONTRACTS])
         self.assertEqual(endpoint["source"], {"exposures": ["workflow_controls:v1"]})
         server, = endpoint["instances"]
         self.assertEqual((server["instance_id"], server["arguments"], server["links"]),
@@ -2058,7 +2058,7 @@ class CombinationsTests(unittest.TestCase):
         # so101_simulation `--with workflow_control` turns it on.
         # openarm_simulation does not carry it, and runs workflows through
         # simulation_mcp. Nor does botshare_simulation: a base answers none
-        # of the director's contracts but robot_identity.
+        # of the director's contracts.
         for path, cardinality, options, deployed, fixed in [
             ("mcp/simulation_mcp.json5", "one",
              {"workflow_control": "fragments/workflow_control.json5"}, "workflow_control", True),

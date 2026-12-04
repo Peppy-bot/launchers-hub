@@ -51,11 +51,14 @@
             },
             // One voxel: the floor's own voxels hold no obstacle.
             min_obstacle_height_m: 0.05,
-            // The first voxel above the base's highest point, its cover's
-            // top 0.295 m up (its URDF's chassis box): what the base meets is
-            // an obstacle, and a top above it is driven under. The platform's
-            // launcher option sets the first voxel above the platform's top.
-            max_obstacle_height_m: 0.3,
+            // The first voxel above the highest point of every part of the
+            // robot the base's footprint counts, the head camera's top on the
+            // lift's carriage with the lift at its upper limit, 1.5993 m up
+            // (its URDF's collision box): what the platform meets is an
+            // obstacle at every height of its lift, and a top above it is
+            // driven under. The arms move apart from the base, as
+            // base_state's footprint leaves them out.
+            max_obstacle_height_m: 1.6,
             // The first whole voxel past a wheel's 0.1 m radius: a drop
             // deeper than a wheel's radius stops the base.
             max_step_down_m: 0.15,

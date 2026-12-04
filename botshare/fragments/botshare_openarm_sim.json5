@@ -26,8 +26,8 @@
 // axis supplies simulation_inst, and the launcher that selects this robot
 // wires it to the stack: the MCP endpoint's slots, what the stack's headset
 // reaches of it, and the links and values that its commander, recorder,
-// brain and motion planner, files the robot shares with the OpenArm, and its
-// navigator take on this robot.
+// brain and motion planner, files the robot shares with the OpenArm, take on
+// this robot.
 {
   peppy_schema: "launcher_fragment/v1",
 
@@ -294,7 +294,7 @@
     // The drive controls are on Waldo's page, and lead the base alone.
     { when: { robot_commander: "drive_controls" },
       requires: [{ simulation: "waldo", navigator: "none" }],
-      reason: "drive_controls are on Waldo's page and lead the base alone: launch with waldo and select navigator=none, or select robot_commander=none (the navigator or the headset drives the base)" },
+      reason: "drive_controls are on Waldo's page and lead the base alone: launch with waldo and select navigator=none, select robot_commander=web_commander and navigator=none (the browser panel drives the base in every simulation), or select robot_commander=none (the navigator or the headset drives the base)" },
     // The browser panel leads the base alone.
     { when: { robot_commander: "web_commander" },
       requires: [{ navigator: "none" }],

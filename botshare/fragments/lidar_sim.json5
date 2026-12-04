@@ -1,5 +1,5 @@
-// The botshare base's RPLIDAR S3, swept by the simulation as a lidar
-// producer on the simulation clock. The relay pairs into the simulation's
+// botshare's platform's RPLIDAR S3, on its base, swept by the simulation as
+// a lidar producer on the simulation clock. The relay pairs into the simulation's
 // lidars slot and presents the lidar_2d contract. The slot holds any number
 // of pairs: the simulation tells a pair's robot by its copy and its lidar by
 // the relay's name in that copy, the instance id written here.

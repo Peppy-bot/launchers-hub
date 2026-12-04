@@ -4,5 +4,5 @@
 // backbone into Waldo's drive_controls slot. On botshare's platform, the
 // lift's step controls are on the browser panel (robot_commander
 // web_commander) and on the stack's headset (teleop xr_commander, with
-// robot_commander none), each in place of this option.
+// robot_commander none and navigator none), each in place of this option.
 { peppy_schema: "launcher_fragment/v1" }

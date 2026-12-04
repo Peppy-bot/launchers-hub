@@ -84,8 +84,8 @@ COMBINATION_CEILING = 16384
 # The most combinations peppy's cross-combination check enumerates for one
 # launcher, by peppy's count (peppy_selection_count): peppy dev 3ca29d51,
 # crates/daemon-config-internal/src/launcher/compose/check.rs:29. Above it,
-# `peppy repo index --check` reports the launcher's cross-combination checks
-# as skipped.
+# `peppy repo index --check` fails the launcher: it reports the skipped
+# cross-combination checks as a problem (check.rs:24-28).
 PEPPY_COMBINATION_CEILING = 8192
 
 # Both constraint refusals (`... requires ..., which this selection (...) does

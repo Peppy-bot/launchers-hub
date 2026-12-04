@@ -57,7 +57,22 @@
             },
             // slam_toolbox 2.10.0's localization mode,
             // config/mapper_params_localization.yaml:40 and 45.
-            localization: { scan_buffer_size: 3, loop_match_minimum_chain_size: 3 },
+            // check_min_dist_and_heading_precisely is true where line 39 holds
+            // false: shouldProcessScan (src/slam_toolbox_common.cpp:853-863)
+            // then passes a scan once the base turns minimum_travel_heading or
+            // moves minimum_travel_distance, where with false it passes one once
+            // the base moves the square root of 0.8 of minimum_travel_distance
+            // and none of a base turning in place. The localization so corrects
+            // a turn in place each minimum_travel_heading, as Nav2 1.5.2's AMCL
+            // updates on a turn alone each update_min_a, 0.2 rad
+            // (nav2_amcl/src/amcl_node.cpp:662-664,
+            // nav2_bringup/params/nav2_params.yaml:35). As measured for
+            // ROBOTCTRL-65 over the pi turns in place of the botshare base in
+            // Waldo, the heading's error during a turn stays within 0.032 rad
+            // with true and reaches 0.20 rad with false.
+            localization: {
+              scan_buffer_size: 3, loop_match_minimum_chain_size: 3, check_min_dist_and_heading_precisely: true,
+            },
             // The standard deviations within which the base is localized, as
             // measured for ROBOTCTRL-65. The matching's: above the 0.046 m to
             // 0.142 m in position and the 0.011 rad in orientation that the

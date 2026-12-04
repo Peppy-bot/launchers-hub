@@ -9,7 +9,7 @@
     "`peppy stack launch botshare_openarm_simulation --with robot_control`: the platform driven over MCP.",
     "`peppy stack launch botshare_openarm_simulation --with robot_control,alpha.cameras_sim`: driven over MCP, its cameras served: the wrist cameras of its arms, the head camera on its lift and its base's depth camera.",
     "`peppy stack launch botshare_openarm_simulation --with robot_control,alpha.lidar_sim,alpha.room_mapper`: driven over MCP, mapping the rooms it drives in with its lidar, saving the maps by name and localized in the loaded one.",
-    "`peppy stack launch botshare_openarm_simulation --with alpha.drive_controls`: alpha's base driven by hand from Waldo's page, with its stick, the arrow keys or a gamepad. The lift's step controls come with alpha's other commanders, each in place of the drive controls and each driving the base too: the browser panel, `--with alpha.web_commander`, and, with no commander selected for alpha, the stack's headset, `--with xr_commander`.",
+    "`peppy stack launch botshare_openarm_simulation --with alpha.drive_controls`: alpha's base driven by hand from Waldo's page, with its stick, the arrow keys or a gamepad. The lift's step controls are on the browser panel, `--with alpha.web_commander`, alpha's commander in place of the drive controls, and on the stack's headset, `--with xr_commander`, which leads alpha while alpha runs no commander and no navigator; each drives the base too.",
     "`peppy stack launch botshare_openarm_simulation --with alpha.web_commander`: alpha's arms, base and lift driven from the browser panel.",
     "`peppy stack launch botshare_openarm_simulation --with xr_commander`: alpha's arms, base and lift driven by hand from the stack's headset, in any simulation.",
     "`peppy stack launch botshare_openarm_simulation --with robot_control,alpha.cameras_sim,alpha.base_navigator`: driven over MCP, its navigator driving its base around what the base's depth camera sees.",
@@ -18,7 +18,7 @@
     "`peppy stack join botshare_openarm_sim:charlie`: another platform beside the copies already standing.",
     "Every simulation stands as many platforms as the machines can run, each joined copy bringing its own. A copy named with `--join` is composed as a join, as `stack join` is, and a join cannot turn rendering on: the simulation renders when the copy this launcher lists selects its rig, as the fifth command above does, and `--with cameras_sim` on a join is refused on a launch without one.",
     "`--with robot_control` serves the robots' MCP endpoint, http://127.0.0.1:8900/robot_control/v1/mcp, where every robot is listed and a model drives the platform's arms and grippers through limb_motion and postures, its lift through lift_motion and its base through base_motion, and through base_navigation where its navigator runs, reads its limbs, its lift and its odometry, stops it, plans its arms' paths with its motion planner, sees through its cameras and, on a platform that maps, maps the rooms, saves and loads the maps and localizes the base in them, and the framework's, http://127.0.0.1:8903/framework_controls/v1/mcp, where a client halts the stack and adds no robot.",
-    "`--with alpha.drive_controls` gives alpha Waldo's drive controls as its commander, which lead its base on drive_link; Waldo's page lists every base that selects them and drives the one chosen. The lift's step controls are on the browser panel and on the stack's headset, each alpha's commander in place of the drive controls. `--with alpha.web_commander` gives alpha the browser panel as its commander, which streams its arms and grippers, leads its base on drive_link and steps its lift: its Step up and Step down buttons, PageUp and PageDown, and a gamepad's right stick, up and down, while its right shoulder button is held. `--with xr_commander` runs the stack's headset, which leads every robot that runs no commander of its own, one at a time, chosen on the headset's page: its arms, and its base and its lift when it runs no navigator, the lift stepped by the right thumbstick's up and down. `--with alpha.base_navigator` gives alpha its navigator, which leads its base for base_navigation's goals. A base has one leader: the drive controls under Waldo alone, the browser panel, the headset, or its navigator.",
+    "`--with alpha.drive_controls` gives alpha Waldo's drive controls as its commander, which lead its base on drive_link; Waldo's page lists every base that selects them and drives the one chosen. The lift's step controls are on the browser panel, alpha's commander in place of the drive controls, and on the stack's headset, which leads alpha while alpha runs no commander and no navigator. `--with alpha.web_commander` gives alpha the browser panel as its commander, which streams its arms and grippers, leads its base on drive_link and steps its lift: its Step up and Step down buttons, PageUp and PageDown, and a gamepad's right stick, up and down, while its right shoulder button is held. `--with xr_commander` runs the stack's headset, which leads every robot that runs no commander of its own, one at a time, chosen on the headset's page: its arms, and its base and its lift when it runs no navigator, the lift stepped by the right thumbstick's up and down. `--with alpha.base_navigator` gives alpha its navigator, which leads its base for base_navigation's goals. A base has one leader: the drive controls under Waldo alone, the browser panel, the headset, or its navigator.",
   ],
 
   components: [
@@ -184,15 +184,11 @@
             // The planner maps what the rig's head camera sees.
             { target: "planner_inst", when: { motion_planner: "motion_planner", camera_rig: "cameras_sim" },
               set_links: { camera: "head_camera", geometry: "head_camera" } },
-            // The first voxel above the highest point of every part of the
-            // robot the base's footprint counts, the head camera's top on the
-            // lift's carriage with the lift at its upper limit, 1.5993 m up
-            // (its URDF's collision box): what the platform meets is an
-            // obstacle at every height of its lift, and a top above it is
-            // driven under. The arms move apart from the base, as
-            // base_state's footprint leaves them out.
-            { target: "navigator_inst", when: { navigator: "base_navigator" },
-              set_arguments: { max_obstacle_height_m: 1.6 } },
+            // The room mapper publishes map to odom on the robot's tree, so
+            // the planner takes it among the tree's publishers, as the
+            // transform server does, and places a goal or an object in map.
+            { target: "planner_inst", when: { motion_planner: "motion_planner", mapper: "room_mapper" },
+              add_links: { transforms: ["mapper_inst"] } },
             // The commander, recorder, brain and planner are the OpenArm's,
             // shared with the physical robot.
             { target: "commander_inst", set_framework: { clock: "simulation" } },

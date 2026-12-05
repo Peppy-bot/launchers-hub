@@ -88,23 +88,6 @@ name: Tests
 # combinations are validated by `discover` alone and named, with reasons, in
 # the run summary.
 #
-# `workflow-e2e` verifies `.workflow` bundle execution end to end through
-# `peppy node call workflow_director_inst` on `so101_simulation --with
-# mujoco,workflow_control`, running three deterministic paths (default
-# `versions=refuse`, `--set versions=warn` with attended `confirm`, and
-# mid-run `SIGINT` abort with `safe_state` and lease release) with no GPU, no
-# API keys, and no private repository secrets. `discover` schedules it
-# (`workflow_e2e=true`) on every push to main, on pull requests whose scope is
-# everything or whose diff touches a launcher or fragment composing
-# `mcp/fragments/workflow_control.json5`, and on multi-repo sets where peppy or
-# a sibling hub carries a non-default branch (`set_touches_sibling`). The job
-# runs on the `ci-8core` RunsOn class (which selects `peppy-ubuntu24` from the
-# org RunsOn config) with a 45-minute timeout and its own lazy-init sticky disk
-# (`sticky=workflow-e2e:80gb:lazy-init`, mounted at
-# `~/.cache/launchers-hub-workflow-e2e`) for apptainer, uv, and daemon caches;
-# as with `launch`, pushes to main populate and refresh that snapshot while
-# pull requests read it without writing back.
-#
 # The job also times each launch and join that stands a robot in a
 # simulation, under Waldo and MuJoCo (Isaac Sim needs a GPU the runner does
 # not have), and the run summary lists each wall time against the stand
@@ -151,6 +134,25 @@ name: Tests
 # def's floating base image tag, so a moved base image reaches a cached node
 # image when that image's fingerprint next changes: at the next peppy release,
 # or at the next change to the node's sources.
+#
+# `workflow-e2e` verifies `.workflow` bundle execution end to end through
+# `peppy node call workflow_director_inst` on `so101_simulation --with
+# mujoco,workflow_control`, running three deterministic paths (default
+# `versions=refuse`, `--set versions=warn` with attended `confirm`, and
+# mid-run `SIGINT` abort with `safe_state` and lease release) with no GPU, no
+# API keys, and no private repository secrets. `discover` schedules it
+# (`workflow_e2e=true`) on every push to main, on pull requests whose scope is
+# everything or whose diff touches a launcher or fragment composing
+# `mcp/fragments/workflow_control.json5`, and on multi-repo sets where peppy or
+# a sibling hub carries a non-default branch (`set_touches_sibling`). A pull
+# request that plans nothing (documentation alone) installs no peppy and has no
+# resolved set, so it skips `workflow-e2e` even inside such a set. The job runs
+# on the `ci-8core` RunsOn class (which selects `peppy-ubuntu24` from the org
+# RunsOn config) with a 45-minute timeout and its own lazy-init sticky disk
+# (`sticky=workflow-e2e:80gb:lazy-init`, mounted at
+# `~/.cache/launchers-hub-workflow-e2e`) for apptainer, uv, and daemon caches;
+# as with `launch`, pushes to main populate and refresh that snapshot while
+# pull requests read it without writing back.
 #
 # The last job, `test`, is the one status check the org ruleset requires on
 # main. It is green only when every other job of this workflow succeeded or
@@ -468,7 +470,9 @@ jobs:
       # Run the workflow bundle end-to-end job on pushes to main, on pull
       # requests that touch workflow launchers, workflow_control, CI scripts or
       # workflows, and on multi-repo pull request sets where peppy or a sibling
-      # hub carries a branch of the same name.
+      # hub carries a branch of the same name. A pull request that plans
+      # nothing (documentation alone) installs no peppy and has no resolved
+      # set, so it skips this job even inside such a set.
       - name: Decide whether the workflow bundle end-to-end job runs
         id: workflow_e2e
         env:

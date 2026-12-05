@@ -33,6 +33,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -63,6 +64,44 @@ class VerificationError(RuntimeError):
     """Raised when an end-to-end assertion fails."""
 
 
+def format_jcs_float(value: float) -> str:
+    """Format a finite IEEE 754 float per RFC 8785 / ECMAScript `Number::toString`."""
+    if not math.isfinite(value):
+        raise ValueError(f"canonical JSON cannot encode non-finite float: {value!r}")
+    if value == 0.0:
+        return "0"
+    sign = "-" if value < 0 else ""
+    repr_text = repr(abs(value))
+    if "e" in repr_text or "E" in repr_text:
+        mantissa, exp_text = repr_text.lower().split("e")
+        exp = int(exp_text)
+    else:
+        mantissa, exp = repr_text, 0
+    if "." in mantissa:
+        int_part, frac_part = mantissa.split(".")
+        raw_digits = int_part + frac_part
+        exp -= len(frac_part)
+    else:
+        raw_digits = mantissa
+    leading = raw_digits.lstrip("0")
+    digits = leading.rstrip("0")
+    exp += len(leading) - len(digits)
+    k = len(digits)
+    n = exp + k
+    if k <= n <= 21:
+        body = digits + "0" * (n - k)
+    elif 0 < n <= 21:
+        body = digits[:n] + "." + digits[n:]
+    elif -6 < n <= 0:
+        body = "0." + "0" * (-n) + digits
+    else:
+        sci_exp = n - 1
+        exp_sign = "+" if sci_exp >= 0 else "-"
+        sci_mantissa = digits if k == 1 else f"{digits[0]}.{digits[1:]}"
+        body = f"{sci_mantissa}e{exp_sign}{abs(sci_exp)}"
+    return sign + body
+
+
 def canonical_json(value: Any) -> str:
     """Serialize `value` as RFC 8785 canonical JSON matching `serde_jcs`."""
     if value is None:
@@ -72,13 +111,7 @@ def canonical_json(value: Any) -> str:
     if isinstance(value, int):
         return str(value)
     if isinstance(value, float):
-        if not math.isfinite(value):
-            raise ValueError(f"canonical JSON cannot encode non-finite float: {value!r}")
-        if value == 0.0:
-            return "0"
-        if value.is_integer() and abs(value) < 1e21:
-            return str(int(value))
-        return json.dumps(value)
+        return format_jcs_float(value)
     if isinstance(value, str):
         return json.dumps(value, ensure_ascii=False)
     if isinstance(value, (list, tuple)):
@@ -436,70 +469,112 @@ def assert_lease_released(robot: str) -> None:
         )
 
 
-def read_line_with_timeout(stream: Any, timeout_s: float) -> str:
-    """Read one line from `stream` waiting at most `timeout_s` seconds."""
-    ready, _, _ = select.select([stream], [], [], timeout_s)
-    if not ready:
-        raise VerificationError(f"timed out after {timeout_s}s waiting for JSON line on stdout")
-    return stream.readline()
+class LineReader:
+    """Read UTF-8 lines directly from an unbuffered file descriptor with a per-line deadline.
+
+    Reading through `os.read` into an explicit buffer ensures lines already received
+    from the OS pipe are yielded before calling `select.select` again.
+    """
+
+    def __init__(self, stream: Any) -> None:
+        self._fd = stream.fileno()
+        self._buf = bytearray()
+        self._eof = False
+
+    def read_line(self, timeout_s: float) -> str:
+        deadline = time.monotonic() + timeout_s
+        while True:
+            newline = self._buf.find(b"\n")
+            if newline != -1:
+                raw = bytes(self._buf[: newline + 1])
+                del self._buf[: newline + 1]
+                return raw.decode("utf-8")
+            if self._eof:
+                if not self._buf:
+                    return ""
+                raw = bytes(self._buf)
+                self._buf.clear()
+                return raw.decode("utf-8")
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise VerificationError(
+                    f"timed out after {timeout_s}s waiting for JSON line on stdout"
+                )
+            ready, _, _ = select.select([self._fd], [], [], remaining)
+            if not ready:
+                raise VerificationError(
+                    f"timed out after {timeout_s}s waiting for JSON line on stdout"
+                )
+            chunk = os.read(self._fd, 4096)
+            if not chunk:
+                self._eof = True
+            else:
+                self._buf.extend(chunk)
 
 
 def run_streaming_action(
     args: list[str],
     *,
-    on_feedback: Callable[[subprocess.Popen[str], dict[str, Any]], None],
+    on_feedback: Callable[[subprocess.Popen[bytes], dict[str, Any]], None],
     expected_code: int,
     step_timeout_s: float = STEP_TIMEOUT_S,
 ) -> CallOutput:
     """Start `peppy node call`, dispatch each feedback event, and collect the outcome."""
     cmd = ["peppy", *args]
-    proc = subprocess.Popen(
-        cmd,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        bufsize=1,
-    )
-    assert proc.stdout is not None
-    assert proc.stderr is not None
-
     feedback: list[dict[str, Any]] = []
     outcome: dict[str, Any] | None = None
-    try:
-        while True:
-            raw_line = read_line_with_timeout(proc.stdout, step_timeout_s)
-            if raw_line == "":
-                break
-            line = raw_line.strip()
-            if not line:
-                continue
-            try:
-                record = json.loads(line)
-            except json.JSONDecodeError as exc:
-                raise VerificationError(
-                    f"invalid JSON from {cmd!r}: {line!r} ({exc})"
-                ) from exc
-            if "feedback" in record:
-                event = record["feedback"]
-                feedback.append(event)
-                on_feedback(proc, event)
-            elif "outcome" in record:
-                if outcome is not None:
-                    raise VerificationError(f"multiple outcome lines from {cmd!r}: {record!r}")
-                outcome = record
-            else:
-                raise VerificationError(f"unexpected stdout record from {cmd!r}: {record!r}")
 
-        returncode = proc.wait(timeout=step_timeout_s)
-        stderr = proc.stderr.read()
-    except Exception:
-        if proc.poll() is None:
-            proc.kill()
-            proc.wait(timeout=10)
-        raise
-    finally:
-        proc.stdout.close()
-        proc.stderr.close()
+    # Redirect stderr to an unlinked temporary file so verbose logs or traces
+    # cannot fill the OS pipe buffer and block stdout.
+    with tempfile.TemporaryFile(mode="w+", encoding="utf-8") as stderr_file:
+        proc = subprocess.Popen(
+            cmd,
+            stdout=subprocess.PIPE,
+            stderr=stderr_file,
+            bufsize=0,
+        )
+        assert proc.stdout is not None
+        reader = LineReader(proc.stdout)
+        try:
+            while True:
+                raw_line = reader.read_line(step_timeout_s)
+                if raw_line == "":
+                    break
+                line = raw_line.strip()
+                if not line:
+                    continue
+                try:
+                    record = json.loads(line)
+                except json.JSONDecodeError as exc:
+                    raise VerificationError(
+                        f"invalid JSON from {cmd!r}: {line!r} ({exc})"
+                    ) from exc
+                if "feedback" in record:
+                    event = record["feedback"]
+                    feedback.append(event)
+                    on_feedback(proc, event)
+                elif "outcome" in record:
+                    if outcome is not None:
+                        raise VerificationError(f"multiple outcome lines from {cmd!r}: {record!r}")
+                    outcome = record
+                else:
+                    raise VerificationError(f"unexpected stdout record from {cmd!r}: {record!r}")
+
+            returncode = proc.wait(timeout=step_timeout_s)
+        except Exception as exc:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=10)
+            stderr_file.seek(0)
+            stderr_preview = stderr_file.read().strip()
+            if stderr_preview and isinstance(exc, VerificationError):
+                raise VerificationError(f"{exc}\nstderr:\n{stderr_preview}") from exc
+            raise
+        finally:
+            proc.stdout.close()
+
+        stderr_file.seek(0)
+        stderr = stderr_file.read()
 
     if returncode != expected_code:
         raise VerificationError(
@@ -548,7 +623,7 @@ def verify_attended_confirm_and_complete(
     observed_run_id = ""
     saw_differences = False
 
-    def handle_event(_proc: subprocess.Popen[str], event: dict[str, Any]) -> None:
+    def handle_event(_proc: subprocess.Popen[bytes], event: dict[str, Any]) -> None:
         nonlocal confirmed, observed_run_id, saw_differences
         if event.get("run") and not observed_run_id:
             observed_run_id = event["run"]
@@ -615,7 +690,7 @@ def verify_sigint_abort(bundle_path: Path) -> str:
     signalled = False
     observed_run_id = ""
 
-    def handle_event(proc: subprocess.Popen[str], event: dict[str, Any]) -> None:
+    def handle_event(proc: subprocess.Popen[bytes], event: dict[str, Any]) -> None:
         nonlocal signalled, observed_run_id
         if event.get("run") and not observed_run_id:
             observed_run_id = event["run"]

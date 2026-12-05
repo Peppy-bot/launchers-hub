@@ -1,8 +1,9 @@
 import hashlib
-import io
 import json
+import os
 import signal
 import subprocess
+import sys
 import tempfile
 import unittest
 import zipfile
@@ -13,44 +14,57 @@ import workflow_bundle_e2e as e2e
 
 
 class FakeStreamingProcess:
-    """In-memory stand-in for `subprocess.Popen` yielding scripted JSON lines."""
+    """Pipe-backed stand-in for `subprocess.Popen` yielding scripted JSON lines.
+
+    Writes every initial line in one OS pipe write so tests exercise `LineReader`
+    when multiple JSON lines arrive in a single chunk.
+    """
 
     def __init__(
         self,
         lines_before_signal: list[dict],
         lines_after_signal: list[dict] | None = None,
         returncode: int = 0,
-        stderr: str = "",
     ) -> None:
-        self._lines = list(lines_before_signal)
+        r_fd, w_fd = os.pipe()
+        self.stdout = os.fdopen(r_fd, "rb", buffering=0)
+        self._w_fd: int | None = w_fd
         self._after_signal = list(lines_after_signal or [])
         self.returncode = returncode
         self.signals_received: list[int] = []
         self.killed = False
-        self.stdout = self
-        self.stderr = io.StringIO(stderr)
 
-    def readline(self) -> str:
-        if self._lines:
-            return json.dumps(self._lines.pop(0)) + "\n"
-        return ""
+        initial = "".join(json.dumps(item) + "\n" for item in lines_before_signal).encode("utf-8")
+        if initial:
+            os.write(w_fd, initial)
+        if not self._after_signal:
+            self._close_write_end()
 
-    def close(self) -> None:
-        return None
+    def _close_write_end(self) -> None:
+        if self._w_fd is not None:
+            os.close(self._w_fd)
+            self._w_fd = None
 
     def send_signal(self, sig: int) -> None:
         self.signals_received.append(sig)
-        self._lines.extend(self._after_signal)
-        self._after_signal.clear()
+        if self._w_fd is not None and self._after_signal:
+            payload = "".join(
+                json.dumps(item) + "\n" for item in self._after_signal
+            ).encode("utf-8")
+            os.write(self._w_fd, payload)
+            self._after_signal.clear()
+        self._close_write_end()
 
     def poll(self) -> int | None:
-        return None if self._lines else self.returncode
+        return None if self._w_fd is not None else self.returncode
 
     def wait(self, timeout: float | None = None) -> int:
+        self._close_write_end()
         return self.returncode
 
     def kill(self) -> None:
         self.killed = True
+        self._close_write_end()
 
 
 class CanonicalJsonAndArchiveTests(unittest.TestCase):
@@ -72,6 +86,23 @@ class CanonicalJsonAndArchiveTests(unittest.TestCase):
         for bad in (float("nan"), float("inf"), float("-inf")):
             with self.assertRaises(ValueError):
                 e2e.canonical_json(bad)
+
+    def test_formats_rfc8785_float_edge_cases(self) -> None:
+        cases = {
+            0.0: "0",
+            -0.0: "0",
+            1e-6: "0.000001",
+            1e-7: "1e-7",
+            -1.5e-7: "-1.5e-7",
+            1e20: "100000000000000000000",
+            1e21: "1e+21",
+            123456789012345680000.0: "123456789012345680000",
+            9007199254740992.0: "9007199254740992",
+            5e-324: "5e-324",
+            333333333.33333329: "333333333.3333333",
+        }
+        for value, expected in cases.items():
+            self.assertEqual(e2e.canonical_json(value), expected, msg=f"value={value!r}")
 
     def test_writes_flat_deterministic_workflow_archive_with_valid_digests(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -241,7 +272,6 @@ class VerificationPathsTests(unittest.TestCase):
         with (
             patch.object(e2e.subprocess, "Popen", return_value=fake_proc),
             patch.object(e2e.subprocess, "run", side_effect=fake_run),
-            patch.object(e2e, "read_line_with_timeout", side_effect=lambda s, _t: s.readline()),
         ):
             run_id = e2e.verify_attended_confirm_and_complete(Path("/tmp/example.workflow"))
 
@@ -316,12 +346,61 @@ class VerificationPathsTests(unittest.TestCase):
         with (
             patch.object(e2e.subprocess, "Popen", return_value=fake_proc),
             patch.object(e2e.subprocess, "run", side_effect=fake_run),
-            patch.object(e2e, "read_line_with_timeout", side_effect=lambda s, _t: s.readline()),
         ):
             run_id = e2e.verify_sigint_abort(Path("/tmp/abort.workflow"))
 
         self.assertEqual(run_id, "r3")
         self.assertEqual(fake_proc.signals_received, [signal.SIGINT])
+
+    def test_line_reader_handles_batched_lines_split_utf8_and_timeout(self) -> None:
+        r_fd, w_fd = os.pipe()
+        with os.fdopen(r_fd, "rb", buffering=0) as stream:
+            reader = e2e.LineReader(stream)
+            # Two lines in one write plus a split multi-byte UTF-8 character across writes.
+            euro = "€".encode("utf-8")
+            os.write(w_fd, b'{"a":1}\n{"b":2}\n' + euro[:1])
+            self.assertEqual(reader.read_line(5.0), '{"a":1}\n')
+            self.assertEqual(reader.read_line(5.0), '{"b":2}\n')
+
+            os.write(w_fd, euro[1:] + b"tail")
+            os.close(w_fd)
+            self.assertEqual(reader.read_line(5.0), "€tail")
+            self.assertEqual(reader.read_line(5.0), "")
+
+        r_idle, w_idle = os.pipe()
+        try:
+            with os.fdopen(r_idle, "rb", buffering=0) as idle_stream:
+                idle_reader = e2e.LineReader(idle_stream)
+                with patch.object(e2e.select, "select", return_value=([], [], [])):
+                    with self.assertRaises(e2e.VerificationError):
+                        idle_reader.read_line(5.0)
+        finally:
+            os.close(w_idle)
+
+    def test_streaming_action_drains_large_stderr_and_batched_stdout(self) -> None:
+        child_code = (
+            "import json, os, sys; "
+            "sys.stderr.write('x' * 131072); sys.stderr.flush(); "
+            "os.write(1, (json.dumps({'feedback': {'event': 'step_starts', 'step': 's1'}}) + '\\n' + "
+            "json.dumps({'feedback': {'event': 'step_starts', 'step': 's2'}}) + '\\n' + "
+            "json.dumps({'outcome': 'completed', 'result': {}}) + '\\n').encode('utf-8'))"
+        )
+        real_popen = subprocess.Popen
+
+        def spawn_python(_cmd, **kwargs):
+            return real_popen([sys.executable, "-c", child_code], **kwargs)
+
+        seen_steps: list[str] = []
+        with patch.object(e2e.subprocess, "Popen", side_effect=spawn_python):
+            output = e2e.run_streaming_action(
+                ["unused"],
+                on_feedback=lambda _proc, event: seen_steps.append(event["step"]),
+                expected_code=0,
+            )
+
+        self.assertEqual(seen_steps, ["s1", "s2"])
+        self.assertEqual(output.outcome["outcome"], "completed")
+        self.assertEqual(len(output.stderr), 131072)
 
     def test_run_e2e_resets_stack_on_failure(self) -> None:
         calls: list[list[str]] = []

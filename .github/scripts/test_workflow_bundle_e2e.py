@@ -430,6 +430,20 @@ class VerificationPathsTests(unittest.TestCase):
         )
         self.assertIn(["peppy", "stack", "reset"], calls)
 
+    def test_run_e2e_raises_on_launch_failure_without_reset(self) -> None:
+        calls: list[list[str]] = []
+
+        def fake_run(cmd, **_kwargs):
+            calls.append(cmd)
+            return self._completed_proc("", returncode=1)
+
+        with patch.object(e2e.subprocess, "run", side_effect=fake_run):
+            with self.assertRaises(e2e.VerificationError):
+                e2e.run_e2e()
+
+        self.assertEqual(len(calls), 1)
+        self.assertNotIn(["peppy", "stack", "reset"], calls)
+
 
 if __name__ == "__main__":
     unittest.main()

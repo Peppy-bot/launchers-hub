@@ -770,11 +770,26 @@ def run_e2e(*, skip_launch: bool = False) -> None:
     try:
         if not skip_launch:
             print(f"[e2e] Launching {LAUNCHER_NAME} --with {LAUNCHER_WITH}", flush=True)
-            run_peppy(
-                ["stack", "launch", LAUNCHER_NAME, "--with", LAUNCHER_WITH, *BUILD_IDLE_TIMEOUT],
+            # Stream directly to the job log so cold build progress stays visible and
+            # diagnostics are preserved if the launch hits LAUNCH_TIMEOUT_S.
+            launch = subprocess.run(
+                [
+                    "peppy",
+                    "stack",
+                    "launch",
+                    LAUNCHER_NAME,
+                    "--with",
+                    LAUNCHER_WITH,
+                    *BUILD_IDLE_TIMEOUT,
+                ],
                 timeout=LAUNCH_TIMEOUT_S,
-                expected_code=EXIT_COMPLETED,
+                check=False,
             )
+            if launch.returncode != EXIT_COMPLETED:
+                raise VerificationError(
+                    f"peppy stack launch exited {launch.returncode} (expected {EXIT_COMPLETED}); "
+                    "its output is in the log above"
+                )
             launched = True
 
         with tempfile.TemporaryDirectory(prefix="workflow-bundle-e2e-") as tmp:

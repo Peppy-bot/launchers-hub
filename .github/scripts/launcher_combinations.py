@@ -63,6 +63,7 @@ import contextlib
 import enum
 import itertools
 import json
+import math
 import os
 import posixpath
 import re
@@ -71,11 +72,21 @@ import sys
 import time
 from dataclasses import asdict, dataclass, field
 
-# peppy's own cross-combination check refuses to enumerate a selection space
-# larger than this (daemon-config-internal, COMBINATION_CEILING); the CI holds
-# itself to the same ceiling so a launcher peppy's check escalates is escalated
-# here too rather than launching combinations for hours.
-COMBINATION_CEILING = 8192
+# The most combinations this planner enumerates for one launcher, by its own
+# count, the combinations it resolves (launcher_selections): each stack
+# selection bare, with each selection of the copies the file deploys, and
+# with a plain join and every selection of each copy option joined. It is
+# the next power of two above the largest count of a launcher of this
+# repository. `enumerate` refuses a launcher above it, naming the launcher's
+# count.
+COMBINATION_CEILING = 16384
+
+# The most combinations peppy's cross-combination check enumerates for one
+# launcher, by peppy's count (peppy_selection_count): peppy dev 3ca29d51,
+# crates/daemon-config-internal/src/launcher/compose/check.rs:29. Above it,
+# `peppy repo index --check` fails the launcher: it reports the skipped
+# cross-combination checks as a problem (check.rs:24-28).
+PEPPY_COMBINATION_CEILING = 8192
 
 # Both constraint refusals (`... requires ..., which this selection (...) does
 # not satisfy` and `... forbids ..., which this selection (...) has`) carry this
@@ -755,6 +766,34 @@ def axis_states(axis):
     if axis.allows_unfilled:
         states.append(None)
     return states
+
+
+def peppy_selection_count(launcher):
+    """The selection space of `launcher` as peppy's cross-combination check
+    counts it (peppy dev 3ca29d51, crates/daemon-config-internal/src/launcher/
+    compose/check.rs:220-239 `above_ceiling` and :750-778 `axis_state_count`,
+    `copy_space_size`, `stack_space_size`; launcher/types.rs:211-225 and
+    composition.rs:79-86 for which axes are the stack's and which allow
+    none): the stack's space times one plus the space of every option of a
+    repeatable axis. An axis counts its options, and one more where it may
+    stay unfilled; an option's space is the product of its own axes' counts,
+    one level deep; the stack's space is, over the stack's axes, the product
+    of each axis's options' spaces summed, plus one where it may stay
+    unfilled."""
+
+    def states(axis):
+        return len(axis.options) + int(axis.allows_unfilled)
+
+    def option_space(axis, option):
+        return math.prod(states(own) for own in axis.nested.get(option, []))
+
+    stack = math.prod(
+        sum(option_space(axis, option) for option in axis.options) + int(axis.allows_unfilled)
+        for axis in launcher.axes
+        if not axis.repeatable
+    )
+    copies = sum(option_space(axis, option) for axis in launcher.axes if axis.repeatable for option in axis.options)
+    return stack * (1 + copies)
 
 
 def is_fixed(axis):

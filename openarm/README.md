@@ -429,6 +429,7 @@ peppy stack launch openarm_simulation --with xr_commander,alpha.robot_commander=
 ```
 
 Rendered cameras require v2: `openarm_sim` declares the rig,
+[fragments/wrist_cameras_sim.json5](fragments/wrist_cameras_sim.json5) and
 [fragments/cameras_sim.json5](fragments/cameras_sim.json5), off unless a
 copy selects it, and refuses it on a v1, so where a launcher's entry
 selects the rig for every copy, as `simulation_mcp` does, a v1 joins with

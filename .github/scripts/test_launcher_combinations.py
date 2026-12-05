@@ -3,6 +3,7 @@ import contextlib
 from fractions import Fraction
 import io
 import json
+import math
 from pathlib import Path
 import posixpath
 import re
@@ -235,8 +236,8 @@ ROBOT_LAUNCHERS = {
     "physical.json5": ("openarm", "so101"),
     "openarm_simulation.json5": ("openarm_sim", "so101_sim"),
     "so101_simulation.json5": ("openarm_sim", "so101_sim"),
-    "botshare_simulation.json5": ("botshare_sim",),
-    "mcp/simulation_mcp.json5": ("openarm_sim", "so101_sim", "botshare_sim"),
+    "botshare_openarm_simulation.json5": ("botshare_openarm_sim",),
+    "mcp/simulation_mcp.json5": ("openarm_sim", "so101_sim"),
 }
 SIMULATION_LAUNCHERS = [path for path in ROBOT_LAUNCHERS if path != "physical.json5"]
 
@@ -333,22 +334,31 @@ ROBOT_FILES = {
     "openarm_sim": "openarm/fragments/openarm_sim.json5",
     "so101": "so101/fragments/so101.json5",
     "so101_sim": "so101/fragments/so101_sim.json5",
-    "botshare_sim": "botshare/fragments/botshare_sim.json5",
+    "botshare_openarm_sim": "botshare/fragments/botshare_openarm_sim.json5",
 }
 
-#: The family of a mobile base: no limbs and no recorder.
-BASE_FAMILY = "botshare"
+#: The arms each robot option's robot carries, by the family whose arms they
+#: are: an OpenArm's two, an SO-101's one, and on botshare's platform an
+#: OpenArm's two on its lift.
+ARMS = {"openarm": "openarm", "openarm_sim": "openarm", "so101": "so101", "so101_sim": "so101",
+        "botshare_openarm_sim": "openarm"}
+#: botshare's platform, the one robot option on a mobile base, whose arms
+#: ride a lift.
+PLATFORM = "botshare_openarm_sim"
+#: The platform's highest point, in m: the head camera's top on the lift's
+#: carriage with the lift at its upper limit, in botshare_openarm_v2's URDF
+#: (public-peppy-libs robot_description).
+PLATFORM_TOP_M = 1.5993
+#: The camera the brain, the motion planner and the recorder of each robot
+#: with OpenArm arms read depth from: an OpenArm's chest camera, and the head
+#: camera on the platform's lift.
+DEPTH_CAMERA = {"openarm": "chest", "openarm_sim": "chest", "botshare_openarm_sim": "head_camera"}
 
 
 def family_of(option):
     """The family of the robot option `option`: the directory of its file in
     ROBOT_FILES. An option ROBOT_FILES does not list raises KeyError."""
     return Path(ROBOT_FILES[option]).parts[0]
-
-
-def limbed(robots):
-    """The robot options of `robots` whose robots have limbs."""
-    return [robot for robot in robots if family_of(robot) != BASE_FAMILY]
 
 
 def robot_option(document, option):
@@ -368,6 +378,22 @@ def option_file(declaring, option_path):
     root = Path(__file__).resolve().parents[2]
     path = (root / declaring).parent / option_path
     return combinations.load_json5(path, path.relative_to(root).as_posix())
+
+
+def rig_files(robot_path, rig):
+    """The fragments the option `rig` of the camera_rig axis of the robot
+    file at `robot_path` names, in its order."""
+    root = Path(__file__).resolve().parents[2]
+    robot = combinations.load_json5(root / robot_path, robot_path)
+    spec = axis_of(robot, "camera_rig")["options"][rig]
+    return [option_file(robot_path, part) for part in combinations.fragment_parts(spec, robot_path)]
+
+
+def rig_relays(robot_path, rig):
+    """The instance ids the rig `rig` of the robot file at `robot_path`
+    deploys, in the order of its files and their deployments."""
+    return [instance["instance_id"] for fragment in rig_files(robot_path, rig)
+            for deployment in fragment["deployments"] for instance in deployment["instances"]]
 
 
 def instance_of(document, instance_id):
@@ -458,7 +484,7 @@ def consumer_rule(robot, rig):
 
 
 #: The model ids the robots' initializers name.
-ROBOT_MODELS = ("openarm_v1", "openarm_v2", "so101", "botshare_base")
+ROBOT_MODELS = ("openarm_v1", "openarm_v2", "so101", "botshare_openarm_v2")
 
 #: The longest description of a scope's option or feature that peppy's daemon
 #: takes (crates/daemon-config-internal/src/daemon_interface/robot_membership.rs,
@@ -479,12 +505,13 @@ class FragmentInventoryTests(unittest.TestCase):
             ("openarm/fragments", {"ai_brain_vla.json5", "cameras.json5", "cameras_sim.json5",
                                    "ker_commander.json5", "lerobot_recorder.json5", "motion_planner.json5",
                                    "openarm.json5", "openarm_sim.json5", "vlm_router_brain.json5",
-                                   "web_commander.json5"}),
+                                   "web_commander.json5", "wrist_cameras_sim.json5"}),
             ("so101/fragments", {"cameras.json5", "cameras_sim.json5", "lerobot_recorder.json5",
                                  "motion_planner.json5", "so101.json5", "so101_leader.json5",
                                  "so101_sim.json5"}),
-            ("botshare/fragments", {"base_navigator.json5", "cameras_sim.json5", "botshare_sim.json5",
-                                    "drive_controls.json5", "lidar_sim.json5", "room_mapper.json5"}),
+            ("botshare/fragments", {"base_navigator.json5", "cameras_sim.json5", "botshare_openarm_sim.json5",
+                                    "drive_controls.json5", "head_camera_sim.json5", "lidar_sim.json5",
+                                    "room_mapper.json5"}),
             ("teleop/fragments", {"xr_commander.json5"}),
             ("simulation/fragments", {"isaac_sim.json5", "mujoco.json5", "waldo.json5",
                                       "web_scene_commander.json5"}),
@@ -505,7 +532,7 @@ class FragmentInventoryTests(unittest.TestCase):
     def test_a_robot_options_family_is_the_directory_of_its_file(self):
         self.assertEqual({option: family_of(option) for option in ROBOT_FILES},
                          {"openarm": "openarm", "openarm_sim": "openarm", "so101": "so101",
-                          "so101_sim": "so101", "botshare_sim": BASE_FAMILY})
+                          "so101_sim": "so101", "botshare_openarm_sim": "botshare"})
         # An option that no robot file holds has no family.
         with self.assertRaises(KeyError):
             family_of("unlisted_sim")
@@ -566,8 +593,9 @@ class DatasetIdentityTests(unittest.TestCase):
             "so101": {(): ("so101", "/tmp/lerobot_so101")},
             "openarm_sim": openarm_sim,
             "so101_sim": so101_sim,
-            # A base records nothing: it runs no recorder.
-            "botshare_sim": {},
+            # botshare's platform is one model, named by the engine.
+            "botshare_openarm_sim": {(("simulation", engine),): (f"botshare_openarm_v2_{label}", f"/tmp/lerobot_botshare_{label}")
+                                     for engine, label in self.ENGINES},
         }
         for path, robots in ROBOT_LAUNCHERS.items():
             document = combinations.load_json5(root / path, path)
@@ -917,11 +945,15 @@ class CombinationsTests(unittest.TestCase):
         # default, so every join names one.
         openarm, so101 = 2 * 3 * 2 * 2 * 3 * 2, 1 + 2 * 2 * 2 * 2
         openarm_sim, so101_sim = 1 + openarm, 1 + 2 * 2 * 2 * 2
-        # A base has five axes of its own, its commander (none or Waldo's
-        # drive controls), its rig (off or its camera), its navigator (none or
-        # base_navigator), its lidar rig (off or its lidar) and its mapper
-        # (off or the room mapper).
-        base_sim = 1 + 2 * 2 * 2 * 2 * 2
+        # botshare's platform has its base's five axes, its commander (none,
+        # Waldo's drive controls or the browser panel), its rig (off or on),
+        # its navigator (none or base_navigator), its lidar rig (off or its
+        # lidar) and its mapper (off or the room mapper), and the OpenArm's
+        # recorder (off or on) and brain (off, ai_brain_vla or
+        # vlm_router_brain); its motion planner, one option every copy runs,
+        # is no choice.
+        alpha_platform = 3 * 2 * 2 * 2 * 2 * 2 * 3
+        platform_sim = 1 + alpha_platform
         # The physical launcher: the endpoint and the headset each unfilled
         # or on, and the workflows on, as the file deploys them, or `none`,
         # each bare and joined by any physical robot. The workflows are a
@@ -1005,47 +1037,34 @@ class CombinationsTests(unittest.TestCase):
             ["combo", "so101_simulation", "simulation=isaac_sim,robot_control=robot_control,teleop=xr_commander", "", "openarm_sim", "model=openarm_v2,robot_commander=none,camera_rig=none", "-"],
             so101_launcher,
         )
-        # The botshare_simulation launcher: the same simulations with and
-        # without their scene commander, the robots' endpoint and the headset
-        # each unfilled or on; each launched with alpha under every selection
-        # of its commander, its rig, its navigator, its lidar rig and its
-        # mapper, and joined by a base, plain and under every selection of its
-        # axes.
-        base_stacks, alpha_base = (1 + 2 + 2) * 2 * 2, 2 * 2 * 2 * 2 * 2
-        base_launcher = combos("botshare_simulation")
-        self.assertEqual(len(base_launcher), base_stacks * (alpha_base + base_sim))
-        self.assertIn(["combo", "botshare_simulation", "simulation=waldo", "", "", "", "-"], base_launcher)
-        self.assertIn(["combo", "botshare_simulation", "simulation=mujoco", "", "", "", "-"], base_launcher)
+        # The botshare_openarm_simulation launcher: the same stacks, each
+        # launched with alpha under every selection of its axes, and joined
+        # by a platform, plain and under every selection of its axes.
+        platform_launcher = combos("botshare_openarm_simulation")
+        self.assertEqual(len(platform_launcher), stacks * (alpha_platform + platform_sim))
+        self.assertIn(["combo", "botshare_openarm_simulation", "simulation=waldo", "", "", "", "-"], platform_launcher)
         self.assertIn(
-            ["combo", "botshare_simulation", "simulation=waldo,robot_control=robot_control,alpha.robot_commander=none,alpha.camera_rig=cameras_sim,alpha.navigator=none,alpha.lidar_rig=none,alpha.mapper=none", "", "", "", "-"],
-            base_launcher,
+            ["combo", "botshare_openarm_simulation", "simulation=waldo,robot_control=robot_control,alpha.robot_commander=none,alpha.camera_rig=cameras_sim,alpha.navigator=base_navigator,alpha.lidar_rig=none,alpha.mapper=none", "", "", "", "-"],
+            platform_launcher,
         )
         self.assertIn(
-            ["combo", "botshare_simulation", "simulation=waldo,alpha.robot_commander=drive_controls,alpha.camera_rig=none,alpha.navigator=none,alpha.lidar_rig=none,alpha.mapper=none", "", "", "", "-"],
-            base_launcher,
+            ["combo", "botshare_openarm_simulation", "simulation=waldo,alpha.robot_commander=web_commander,alpha.camera_rig=cameras_sim,alpha.navigator=none,alpha.lidar_rig=none,alpha.mapper=none,alpha.recorder=lerobot_recorder,alpha.brain=ai_brain_vla", "", "", "", "-"],
+            platform_launcher,
         )
-        self.assertIn(
-            ["combo", "botshare_simulation", "simulation=waldo,robot_control=robot_control,alpha.robot_commander=none,alpha.camera_rig=cameras_sim,alpha.navigator=base_navigator,alpha.lidar_rig=none,alpha.mapper=none", "", "", "", "-"],
-            base_launcher,
-        )
-        self.assertIn(
-            ["combo", "botshare_simulation", "simulation=waldo,scene_commander=web_scene_commander", "", "botshare_sim", "", "-"],
-            base_launcher,
-        )
-        self.assertIn(
-            ["combo", "botshare_simulation", "simulation=waldo,robot_control=robot_control", "", "botshare_sim", "robot_commander=none,camera_rig=cameras_sim,navigator=none,lidar_rig=none,mapper=none", "-"],
-            base_launcher,
-        )
-        self.assertIn(
-            ["combo", "botshare_simulation", "simulation=waldo,robot_control=robot_control", "", "botshare_sim", "robot_commander=none,camera_rig=cameras_sim,navigator=base_navigator,lidar_rig=none,mapper=none", "-"],
-            base_launcher,
-        )
-        references = next(line for line in lines if line.startswith("launcher\tbotshare_simulation\t"))
+        self.assertIn(["combo", "botshare_openarm_simulation", "simulation=mujoco", "", "botshare_openarm_sim", "", "-"], platform_launcher)
+        references = next(line for line in lines if line.startswith("launcher\tbotshare_openarm_simulation\t"))
         for reference in [
-            "botshare/fragments/botshare_sim.json5",
+            "botshare/fragments/botshare_openarm_sim.json5",
+            "botshare/fragments/head_camera_sim.json5",
             "botshare/fragments/cameras_sim.json5",
             "botshare/fragments/drive_controls.json5",
             "botshare/fragments/base_navigator.json5",
+            "openarm/fragments/wrist_cameras_sim.json5",
+            "openarm/fragments/motion_planner.json5",
+            "openarm/fragments/web_commander.json5",
+            "openarm/fragments/lerobot_recorder.json5",
+            "openarm/fragments/ai_brain_vla.json5",
+            "openarm/fragments/vlm_router_brain.json5",
             "mcp/fragments/robot_control.json5",
             "mcp/fragments/framework_controls.json5",
             "simulation/fragments/waldo.json5",
@@ -1067,17 +1086,17 @@ class CombinationsTests(unittest.TestCase):
         # robots the headset leads, and the planner picks all of it up from
         # the index and the fragments alone.
         robot_control = combos("simulation_mcp")
-        self.assertEqual(len(robot_control), stacks * 2 * (1 + 3 + openarm_sim + so101_sim + base_sim))
+        self.assertEqual(len(robot_control), stacks * 2 * (1 + 2 + openarm_sim + so101_sim))
         self.assertEqual([c for c in robot_control if "workflow_control" in c[2]], [])
         # A `none` option beside the workflows would double the combinations,
-        # past the most that the planner, and peppy's own check, enumerate.
+        # past the most that peppy's own check enumerates, by its count.
         self.assertLessEqual(len(robot_control), combinations.COMBINATION_CEILING)
-        self.assertGreater(2 * len(robot_control), combinations.COMBINATION_CEILING)
+        mcp = combinations.read_launcher(root, "mcp/simulation_mcp.json5")
+        self.assertGreater(2 * combinations.peppy_selection_count(mcp), combinations.PEPPY_COMBINATION_CEILING)
         stack = "simulation=waldo,robot_control=robot_control,world_control=world_control,teleop=xr_commander"
         self.assertIn(["combo", "simulation_mcp", stack, "", "", "", "-"], robot_control)
         self.assertIn(["combo", "simulation_mcp", stack, "openarm_sim", "", "", "-"], robot_control)
         self.assertIn(["combo", "simulation_mcp", stack, "so101_sim", "", "", "-"], robot_control)
-        self.assertIn(["combo", "simulation_mcp", stack, "botshare_sim", "", "", "-"], robot_control)
         self.assertIn(["combo", "simulation_mcp", stack, "", "openarm_sim", "", "-"], robot_control)
         self.assertEqual([c for c in robot_control if "alpha." in c[2]], [])
         self.assertIn(
@@ -1194,6 +1213,11 @@ class CombinationsTests(unittest.TestCase):
                 document = combinations.load_json5(root / launcher, launcher)
                 self.assertEqual([a for a in robot_option(document, robot)["adjustments"]
                                   if a["target"] == HEADSET and "set_arguments" in a], [])
+        # botshare's platform, which carries two OpenArm arms, runs the
+        # OpenArm's recorder.
+        platform = combinations.load_json5(root / ROBOT_FILES[PLATFORM], PLATFORM)
+        self.assertEqual(axis_of(platform, "recorder")["options"],
+                         {"lerobot_recorder": "../../openarm/fragments/lerobot_recorder.json5"})
         for path, fps in [("openarm/fragments/lerobot_recorder.json5", 15),
                           ("so101/fragments/lerobot_recorder.json5", 30)]:
             with self.subTest(path=path):
@@ -1407,24 +1431,25 @@ class CombinationsTests(unittest.TestCase):
         # instance the launch does not run is skipped. Every robot's
         # initializer says where it carries its sensors and its transform
         # server where its frames stand; the backbone of every arm robot
-        # answers where its design lets it work, and only the OpenArm's says
-        # how close its arms stand. Only a real driver reports per-motor
-        # health and operator alerts, so the physical launcher alone lists
-        # them, a report and an alert set per driver.
-        readouts_of_every_robot = {
-            "identity": ["init_inst"], "guide": ["init_inst"], "limb_state": ["backbone_inst"],
-            "sensor_mounts": ["init_inst"], "transform_lookup": ["transforms_inst"], "workspace": ["backbone_inst"],
-            "postures": ["backbone_inst"], "limb_motion": ["backbone_inst"], "robot_stop": ["backbone_inst"]}
+        # on its own body answers where its design lets it work, and the
+        # backbone of a robot with OpenArm arms says how close its arms stand.
+        # The backbone of botshare's platform, whose arms ride a lift on its
+        # base, also answers what the base is, its odometry, its moves and its
+        # lift's.
+        # Only a real driver reports per-motor health and operator alerts, so
+        # the physical launcher alone lists them, a report and an alert set
+        # per driver.
+        robot = {"identity": ["init_inst"], "guide": ["init_inst"], "sensor_mounts": ["init_inst"],
+                 "transform_lookup": ["transforms_inst"], "robot_stop": ["backbone_inst"]}
+        arms = {"limb_state": ["backbone_inst"], "postures": ["backbone_inst"], "limb_motion": ["backbone_inst"]}
+        openarm = {"collision": ["backbone_inst"]}
+        workspace = {"workspace": ["backbone_inst"]}
+        base = {"base_state": ["backbone_inst"], "base_motion": ["backbone_inst"]}
+        lift = {"lift_state": ["backbone_inst"], "lift_motion": ["backbone_inst"]}
         readouts = {
-            "openarm": {**readouts_of_every_robot, "collision": ["backbone_inst"]},
-            "so101": readouts_of_every_robot,
-            # A mobile base's initializer says where it carries its sensors
-            # and its transform server where its frames stand; its backbone
-            # answers what the base is, its odometry, its moves and the
-            # robot-wide stop.
-            BASE_FAMILY: {"identity": ["init_inst"], "guide": ["init_inst"], "sensor_mounts": ["init_inst"],
-                          "transform_lookup": ["transforms_inst"], "base_state": ["backbone_inst"],
-                          "base_motion": ["backbone_inst"], "robot_stop": ["backbone_inst"]},
+            "openarm": robot | arms | openarm | workspace, "openarm_sim": robot | arms | openarm | workspace,
+            "so101": robot | arms | workspace, "so101_sim": robot | arms | workspace,
+            "botshare_openarm_sim": robot | arms | openarm | base | lift,
         }
         for path, robots in ROBOT_LAUNCHERS.items():
             document = combinations.load_json5(root / path, path)
@@ -1434,10 +1459,8 @@ class CombinationsTests(unittest.TestCase):
                     listing, = [a for a in entries if a["target"] == SERVER and "when" not in a]
                     telemetry = {"motor_health": TELEMETRY_SOURCES[family_of(robot)],
                                  "alerts": TELEMETRY_SOURCES[family_of(robot)]} if path == "physical.json5" else {}
-                    self.assertEqual(listing, {"target": SERVER, "add_links": {**readouts[family_of(robot)], **telemetry}})
-                    if family_of(robot) == BASE_FAMILY:
-                        self.assertEqual([a for a in entries if "recorder" in a.get("when", {})], [])
-                        continue
+                    self.assertEqual(listing["target"], SERVER)
+                    self.assertEqual(listing["add_links"], readouts[robot] | telemetry)
                     episodes, = [a for a in entries
                                  if a["target"] == SERVER and a.get("when") == {"recorder": "lerobot_recorder"}]
                     self.assertEqual(episodes["add_links"], {"recorder": ["recorder_inst"]})
@@ -1449,43 +1472,45 @@ class CombinationsTests(unittest.TestCase):
         # The robot's own fragment declares the pairs, by side, under the
         # headset and robot_commander=none, a base's under navigator=none as
         # well; the headset leads an arm in pose mode, and a base on
-        # drive_link.
-        pairs = {
+        # drive_link. botshare's platform pairs both.
+        arm_pairs = {
             "openarm": {"leader_left_arm_pose": "headset_inst/left_arm",
                         "leader_right_arm_pose": "headset_inst/right_arm",
                         "leader_left_gripper": "headset_inst/left_gripper",
                         "leader_right_gripper": "headset_inst/right_gripper"},
             "so101": {"leader_pose": "headset_inst/right_arm",
                       "leader_gripper": "headset_inst/right_gripper"},
-            BASE_FAMILY: {"leader_base": "headset_inst/base"},
         }
         for robot in ROBOT_FILES:
             with self.subTest(robot=robot):
                 path = ROBOT_FILES[robot]
                 document = combinations.load_json5(root / path, path)
-                leads = HEADSET_LEADS_A_BASE if family_of(robot) == BASE_FAMILY else HEADSET_LEADS
-                led, = [a for a in document["adjustments"] if a.get("when") == leads]
-                pose_mode = {"set_arguments": {"upstream_mode": "pose"}} if family_of(robot) != BASE_FAMILY else {}
-                self.assertEqual(led, {"target": "backbone_inst", "when": leads, **pose_mode,
-                                       "set_links": pairs[family_of(robot)]})
+                led = [a for a in document["adjustments"] if a.get("when") in (HEADSET_LEADS, HEADSET_LEADS_A_BASE)]
+                arms = [{"target": "backbone_inst", "when": HEADSET_LEADS, "set_arguments": {"upstream_mode": "pose"},
+                         "set_links": arm_pairs[ARMS[robot]]}]
+                base = [{"target": "backbone_inst", "when": HEADSET_LEADS_A_BASE,
+                         "set_links": {"leader_base": "headset_inst/base"}}] if robot == PLATFORM else []
+                self.assertEqual(led, arms + base)
         # The launcher binds the robot's postures, robot_stop and recorder
         # into the headset under the same guard, so its buttons reach the
-        # robot it drives and a squeeze stops the moves in flight on it; a
-        # base binds its robot_stop.
+        # robot it drives and a squeeze stops the moves in flight on it. A
+        # robot whose lift the headset steps, the one whose base it leads,
+        # binds its lift.
         for path, robots in ROBOT_LAUNCHERS.items():
             document = combinations.load_json5(root / path, path)
             for robot in robots:
-                if family_of(robot) == BASE_FAMILY:
-                    with self.subTest(path=path, robot=robot):
-                        self.assertIn({"target": HEADSET, "when": HEADSET_LEADS_A_BASE,
-                                       "add_links": {"robot_stop": ["backbone_inst"]}},
-                                      robot_option(document, robot)["adjustments"])
-                    continue
+                entries = robot_option(document, robot)["adjustments"]
                 with self.subTest(path=path, robot=robot):
-                    entries = robot_option(document, robot)["adjustments"]
-                    self.assertIn({"target": HEADSET, "when": HEADSET_LEADS,
-                                   "add_links": {"postures": ["backbone_inst"],
-                                                 "robot_stop": ["backbone_inst"]}}, entries)
+                    lifts = [a for a in entries if a["target"] == HEADSET and "lift_motion" in a.get("add_links", {})]
+                    self.assertEqual(lifts, [{"target": HEADSET, "when": HEADSET_LEADS_A_BASE,
+                                              "add_links": {"lift_state": ["backbone_inst"],
+                                                            "lift_motion": ["backbone_inst"]}}]
+                                     if robot == PLATFORM else [])
+                stops = [a for a in entries if a["target"] == HEADSET and "robot_stop" in a.get("add_links", {})]
+                with self.subTest(path=path, robot=robot):
+                    self.assertEqual(stops, [{"target": HEADSET, "when": HEADSET_LEADS,
+                                              "add_links": {"postures": ["backbone_inst"],
+                                                            "robot_stop": ["backbone_inst"]}}])
                     self.assertIn({"target": HEADSET, "when": {**HEADSET_LEADS, "recorder": "lerobot_recorder"},
                                    "add_links": {"recorder": ["recorder_inst"]}}, entries)
 
@@ -1497,7 +1522,7 @@ class CombinationsTests(unittest.TestCase):
         for path in ROBOT_LAUNCHERS:
             document = combinations.load_json5(root / path, path)
             for robot in ROBOT_LAUNCHERS[path]:
-                if family_of(robot) != "openarm":
+                if ARMS[robot] != "openarm":
                     continue
                 with self.subTest(path=path, robot=robot):
                     entries = robot_option(document, robot)["adjustments"]
@@ -1509,13 +1534,18 @@ class CombinationsTests(unittest.TestCase):
     def test_the_motion_planner_is_listed_and_maps_its_rigs_chest_camera(self):
         root = Path(__file__).resolve().parents[2]
         # Every launcher lists the planner's tools whenever it runs and gives
-        # it the chest camera of the rig the copy selects; the planner takes
-        # the robot's model from the copy's initializer, so no model of
-        # OpenArm refuses it.
+        # it the depth camera of the rig the copy selects, an OpenArm's chest
+        # camera and the platform's head camera; the planner takes the
+        # robot's model from the copy's initializer, so no model of OpenArm
+        # refuses it. On botshare's platform the launcher also binds the
+        # planner's lift and sets the planner's map, its bounds and its range,
+        # for the arms the lift carries.
         planner = combinations.load_json5(root / "openarm/fragments/motion_planner.json5", "motion_planner")
         self.assertNotIn("adjustments", planner)
         [[instance]] = [d["instances"] for d in planner["deployments"]]
         self.assertEqual(instance["links"]["identity"], "init_inst")
+        map_arguments = {name for name in instance["arguments"] if name.startswith("map_") or name == "max_range_m"}
+        self.assertEqual(len(map_arguments), 7)
         for path in ["openarm/fragments/openarm.json5", "openarm/fragments/openarm_sim.json5"]:
             with self.subTest(path=path):
                 document = combinations.load_json5(root / path, path)
@@ -1524,16 +1554,28 @@ class CombinationsTests(unittest.TestCase):
         for path, robots in ROBOT_LAUNCHERS.items():
             document = combinations.load_json5(root / path, path)
             for robot in robots:
-                if family_of(robot) != "openarm":
+                if ARMS[robot] != "openarm":
                     continue
                 with self.subTest(path=path, robot=robot):
-                    rig = "cameras_sim" if robot == "openarm_sim" else "cameras"
+                    rig = "cameras" if robot == "openarm" else "cameras_sim"
+                    camera = DEPTH_CAMERA[robot]
                     entries = robot_option(document, robot)["adjustments"]
                     self.assertIn({"target": SERVER, "when": {"motion_planner": "motion_planner"},
                                    "add_links": {"planner": ["planner_inst"]}}, entries)
-                    self.assertEqual([a for a in entries if a["target"] == "planner_inst" and "set_framework" not in a], [
+                    # The platform's planner's publishers of the tree are
+                    # test_the_bases_mapper_maps_from_its_lidar_and_publishes_on_its_tree's.
+                    writes = [a for a in entries if a["target"] == "planner_inst" and "set_framework" not in a
+                              and "transforms" not in a.get("add_links", {})]
+                    if robot == PLATFORM:
+                        spans, *writes = writes
+                        self.assertEqual((spans["when"], spans["set_links"], set(spans["set_arguments"])),
+                                         ({"motion_planner": "motion_planner"}, {"lift_state": "backbone_inst"},
+                                          map_arguments))
+                        box = spans["set_arguments"]
+                        self.assertEqual([axis for axis in "xyz" if box[f"map_min_{axis}_m"] >= box[f"map_max_{axis}_m"]], [])
+                    self.assertEqual(writes, [
                         {"target": "planner_inst", "when": {"motion_planner": "motion_planner", "camera_rig": rig},
-                         "set_links": {"camera": "chest", "geometry": "chest"}}])
+                         "set_links": {"camera": camera, "geometry": camera}}])
 
     def test_both_brains_stand_in_the_same_place_with_the_same_arguments(self):
         root = Path(__file__).resolve().parents[2]
@@ -1567,14 +1609,19 @@ class CombinationsTests(unittest.TestCase):
         # router brain also gets the rig's two wrist cameras, through which
         # its aligning model looks before a grasp, starts on the models its
         # launcher sets (ROUTER_BRAIN_MODELS), and plans its transits with the
-        # copy's motion planner when the copy selects one.
-        def sees(path, rig, enrols):
+        # copy's motion planner when the copy selects one. On botshare's
+        # platform the brain looks through the head camera on the lift, which
+        # the launcher names to it.
+        def sees(path, rig, enrols, camera):
             writes = []
+            if camera != "chest":
+                writes.append({"target": "brain_inst", "when": {"brain": BRAINS},
+                               "set_arguments": {"camera_name": camera}})
             if enrols:
                 writes.append({"target": "brain_inst", "when": {"brain": "ai_brain_vla", "simulation": "waldo"},
                                "set_arguments": {"perception_gallery": "waldo_catalogue"}})
             writes.append({"target": "brain_inst", "when": {"brain": BRAINS, "camera_rig": rig},
-                           "set_links": {"camera": "chest", "geometry": "chest"}})
+                           "set_links": {"camera": camera, "geometry": camera}})
             writes.append({"target": "brain_inst", "when": {"brain": "vlm_router_brain", "camera_rig": rig},
                            "add_links": {"wrist_cameras": ["wrist_left", "wrist_right"]}})
             writes.append(ROUTER_BRAIN_MODELS[path])
@@ -1585,16 +1632,17 @@ class CombinationsTests(unittest.TestCase):
         for path, robots in ROBOT_LAUNCHERS.items():
             document = combinations.load_json5(root / path, path)
             for robot in robots:
-                if family_of(robot) != "openarm":
+                if ARMS[robot] != "openarm":
                     continue
                 with self.subTest(path=path, robot=robot):
                     writes = [a for a in robot_option(document, robot)["adjustments"]
                               if a["target"] == "brain_inst" and "set_framework" not in a]
-                    expected = (sees(path, "cameras_sim", enrols=True) if robot == "openarm_sim"
-                                else sees(path, "cameras", enrols=False))
+                    simulated = robot != "openarm"
+                    expected = sees(path, "cameras_sim" if simulated else "cameras", enrols=simulated,
+                                    camera=DEPTH_CAMERA[robot])
                     self.assertEqual(writes, expected)
                     for write in writes:
-                        self.assertNotIn("perception_gallery", write.get("set_arguments", {}) if robot != "openarm_sim" else {},
+                        self.assertNotIn("perception_gallery", write.get("set_arguments", {}) if not simulated else {},
                                          "a physical brain enrols nothing")
 
     def test_the_backbone_reads_the_geometry_of_its_rigs_chest_camera(self):
@@ -1668,13 +1716,45 @@ class CombinationsTests(unittest.TestCase):
                     self.assertEqual([a for a in robot_option(document, robot)["adjustments"]
                                       if a["target"] == "commander_inst" and "recorder" in a.get("add_links", {})], [])
 
+    def test_the_panel_and_the_planners_stand_a_base_and_a_lift_vacant(self):
+        root = Path(__file__).resolve().parents[2]
+        # The panel drives a mobile base and steps a lift, and a motion
+        # planner holds a lift where it stands, on a robot that has them. An
+        # OpenArm and an SO-101 stand on neither, so the shared files write
+        # each of those slots vacant, with the reason the node reports.
+        for path, instance_id, slots in [
+            ("openarm/fragments/web_commander.json5", "commander_inst", ["base", "lift_state", "lift_motion"]),
+            ("openarm/fragments/motion_planner.json5", "planner_inst", ["lift_state"]),
+            ("so101/fragments/motion_planner.json5", "planner_inst", ["lift_state"]),
+        ]:
+            links = instance_of(combinations.load_json5(root / path, path), instance_id)["links"]
+            for slot in slots:
+                with self.subTest(path=path, slot=slot):
+                    self.assertEqual(set(links[slot]), {"vacant"})
+                    self.assertTrue(links[slot]["vacant"].strip())
+        # botshare's platform has both: its launcher binds the panel's lift
+        # and releases the panel's base slot, which the backbone pairs into
+        # from the robot's file, and binds the planner's lift (the planner's
+        # test holds that write).
+        for path, robots in ROBOT_LAUNCHERS.items():
+            document = combinations.load_json5(root / path, path)
+            for robot in robots:
+                with self.subTest(path=path, robot=robot):
+                    panel = [a for a in robot_option(document, robot)["adjustments"]
+                             if a["target"] == "commander_inst" and (set(a.get("set_links", {})) | set(a.get("unset_links", [])))]
+                    self.assertEqual(panel, [{
+                        "target": "commander_inst", "when": {"robot_commander": "web_commander"},
+                        "set_links": {"lift_state": "backbone_inst", "lift_motion": "backbone_inst"},
+                        "unset_links": ["base"]}] if robot == PLATFORM else [])
+
     def test_a_simulated_robot_reads_the_simulations_clock_everywhere(self):
         root = Path(__file__).resolve().parents[2]
         # A robot writes nothing onto the server, and a simulated one declares
         # the simulation's clock on the instances it deploys where it deploys
         # them, its transform server among them; the commander, the recorder,
         # an OpenArm's brain and its motion planner are shared with the
-        # physical robot, so the launcher binds those.
+        # physical robot, so the launcher binds those, on an OpenArm and on
+        # botshare's platform, which runs the OpenArm's.
         for robot, path in ROBOT_FILES.items():
             with self.subTest(path=path):
                 document = combinations.load_json5(root / path, path)
@@ -1684,8 +1764,8 @@ class CombinationsTests(unittest.TestCase):
                 simulated = robot.endswith("_sim")
                 # An OpenArm's initializer is its model option's; the
                 # initializer test holds those to the same clock.
-                own = {"openarm": ["backbone_inst"], "so101": ["backbone_inst", "init_inst"],
-                       BASE_FAMILY: ["backbone_inst", "init_inst"]}[family_of(robot)] + ["transforms_inst"]
+                own = (["backbone_inst"] if family_of(robot) == "openarm" else ["backbone_inst", "init_inst"]) + [
+                    "transforms_inst"]
                 for instance_id in own:
                     self.assertEqual(
                         instance_of(document, instance_id).get("framework"),
@@ -1695,55 +1775,61 @@ class CombinationsTests(unittest.TestCase):
             for robot in ROBOT_LAUNCHERS[path]:
                 with self.subTest(path=path, robot=robot):
                     clocked = [a for a in robot_option(document, robot)["adjustments"] if "set_framework" in a]
-                    # A base shares no instance with a physical robot.
                     expected = {"openarm": ["commander_inst", "recorder_inst", "brain_inst", "planner_inst"],
-                                "so101": ["commander_inst", "recorder_inst", "planner_inst"],
-                                BASE_FAMILY: []}[family_of(robot)]
+                                "so101": ["commander_inst", "recorder_inst", "planner_inst"]}[ARMS[robot]]
                     self.assertCountEqual(
                         clocked, [{"target": target, "set_framework": {"clock": "simulation"}} for target in expected])
 
     def test_the_base_pairs_its_one_leader(self):
         root = Path(__file__).resolve().parents[2]
-        base = combinations.load_json5(root / ROBOT_FILES["botshare_sim"], "botshare_sim")
         # drive_link takes one leader per base: the commander axis, the
-        # robot's own and `one`, offers Waldo's drive controls or none, which
-        # leaves the base to its navigator or the stack's headset; the base
-        # starts with none.
+        # robot's own and `one`, offers Waldo's drive controls, the browser
+        # panel or none, which leaves the base to its navigator or the stack's
+        # headset; the base starts with none.
+        base = combinations.load_json5(root / ROBOT_FILES[PLATFORM], PLATFORM)
         commander = axis_of(base, "robot_commander")
         self.assertEqual(commander["role"], "robot_commander")
         self.assertIsNone(commander.get("cardinality"))
         self.assertEqual(commander["options"], {"none": "../../common/fragments/none.json5",
-                                                "drive_controls": "drive_controls.json5"})
+                                                "drive_controls": "drive_controls.json5",
+                                                "web_commander": "../../openarm/fragments/web_commander.json5"})
         self.assertIn({"robot_commander": "none"}, base["deployments"])
-        self.assertEqual(option_file(ROBOT_FILES["botshare_sim"], "drive_controls.json5"),
+        self.assertEqual(option_file(ROBOT_FILES[PLATFORM], "drive_controls.json5"),
                          {"peppy_schema": "launcher_fragment/v1"})
-        # Each guard pairs the backbone's leader_base into one leader, and no
-        # other adjustment touches it.
+        # Each guard pairs the backbone's leader_base into one leader,
+        # and no other adjustment touches it.
         leaders = [(a["when"], a["set_links"]["leader_base"]) for a in base["adjustments"]
                    if "leader_base" in a.get("set_links", {})]
         self.assertEqual(leaders, [({"robot_commander": "drive_controls"}, "simulation_inst/drive_controls"),
+                                   ({"robot_commander": "web_commander"}, "commander_inst/base"),
                                    (HEADSET_LEADS_A_BASE, "headset_inst/base"),
                                    ({"navigator": "base_navigator"}, "navigator_inst/base")])
         self.assertFalse(any("leader_base" in a.get("unset_links", []) for a in base["adjustments"]))
-        # The headset does not lead a base whose navigator runs: beside the
-        # headset, the navigator's guard alone holds.
+        # The headset does not lead a base whose navigator runs:
+        # beside the headset, the navigator's guard alone holds.
         beside_the_headset = {**HEADSET_LEADS, "navigator": "base_navigator"}
         self.assertEqual([leader for when, leader in leaders if guard_holds(when, beside_the_headset)],
                          ["navigator_inst/base"])
-        # The drive controls are on Waldo's page and lead the base alone:
-        # under another simulation or beside the navigator the launch is
-        # refused, its reason saying what to select.
+        # The drive controls are on Waldo's page and lead the base
+        # alone, and the panel leads it alone: under another
+        # simulation or beside the navigator the launch is refused,
+        # its reason saying what to select.
         refusal, = [c for c in base["constraints"] if c.get("when") == {"robot_commander": "drive_controls"}]
         self.assertEqual(refusal["requires"], [{"simulation": "waldo", "navigator": "none"}])
         beside_the_navigator = {"simulation": "waldo", "robot_commander": "drive_controls", "navigator": "base_navigator"}
         self.assertFalse(any(guard_holds(alternative, beside_the_navigator) for alternative in refusal["requires"]))
         self.assertIn("launch with waldo", refusal["reason"])
         self.assertIn("select navigator=none", refusal["reason"])
+        self.assertIn("select robot_commander=web_commander and navigator=none", refusal["reason"])
         self.assertIn("select robot_commander=none", refusal["reason"])
+        panel, = [c for c in base["constraints"] if c.get("when") == {"robot_commander": "web_commander"}]
+        self.assertEqual(panel["requires"], [{"navigator": "none"}])
+        self.assertIn("select navigator=none", panel["reason"])
+        self.assertIn("select robot_commander=none", panel["reason"])
 
     def test_the_bases_mapper_maps_from_its_lidar_and_publishes_on_its_tree(self):
         root = Path(__file__).resolve().parents[2]
-        base = combinations.load_json5(root / ROBOT_FILES["botshare_sim"], "botshare_sim")
+        base = combinations.load_json5(root / ROBOT_FILES[PLATFORM], PLATFORM)
         # The lidar rig sweeps the lidar and the mapper maps from it, each its
         # own axis; the base starts with neither.
         self.assertEqual(axis_of(base, "lidar_rig")["options"],
@@ -1758,19 +1844,6 @@ class CombinationsTests(unittest.TestCase):
         self.assertEqual(unread["requires"], [{"mapper": "room_mapper"}, {"navigator": "base_navigator"}])
         self.assertIn("select mapper=room_mapper", unread["reason"])
         self.assertIn("lidar_rig=none", unread["reason"])
-        # The lidar's relay, named as the lidar of the model's description,
-        # pairs into the simulation's lidars slot and reads its frame from the
-        # initializer.
-        relays = [instance for deployment in option_file(ROBOT_FILES["botshare_sim"], "lidar_sim.json5")["deployments"]
-                  for instance in deployment["instances"]]
-        self.assertEqual([(relay["instance_id"], relay["links"]) for relay in relays],
-                         [("lidar", {"simulation": "simulation_inst/lidars", "sensor_mounts": "init_inst"})])
-        mappers = [instance for deployment in option_file(ROBOT_FILES["botshare_sim"], "room_mapper.json5")["deployments"]
-                   for instance in deployment["instances"]]
-        self.assertEqual([(mapper["instance_id"], mapper["links"]) for mapper in mappers],
-                         [("mapper_inst", {"lidar": "lidar", "base": "backbone_inst", "sensor_mounts": "init_inst",
-                                           "transform_lookup": "transforms_inst"})])
-        self.assertEqual({mapper["framework"]["clock"] for mapper in [*relays, *mappers]}, {"simulation"})
         # The mapper publishes map to odom: the transform server takes it
         # among the tree's publishers while it maps.
         publishers = [a for a in base["adjustments"] if a["target"] == "transforms_inst"]
@@ -1785,87 +1858,149 @@ class CombinationsTests(unittest.TestCase):
         self.assertIn("launch with robot_control", caller["reason"])
         for refusal in (blind, caller):
             self.assertIn("mapper=none", refusal["reason"])
-        # Each launcher that offers the base lists the mapper's room_map on
-        # the robots' endpoint while the copy maps.
-        for path in ["botshare_simulation.json5", "mcp/simulation_mcp.json5"]:
+        # The lidar's relay, named as the lidar of the model's description,
+        # pairs into the simulation's lidars slot and reads its frame from the
+        # initializer.
+        relays = [instance for deployment in option_file(ROBOT_FILES[PLATFORM], "lidar_sim.json5")["deployments"]
+                  for instance in deployment["instances"]]
+        self.assertEqual([(relay["instance_id"], relay["links"]) for relay in relays],
+                         [("lidar", {"simulation": "simulation_inst/lidars", "sensor_mounts": "init_inst"})])
+        mappers = [instance for deployment in option_file(ROBOT_FILES[PLATFORM], "room_mapper.json5")["deployments"]
+                   for instance in deployment["instances"]]
+        self.assertEqual([(mapper["instance_id"], mapper["links"]) for mapper in mappers],
+                         [("mapper_inst", {"lidar": "lidar", "base": "backbone_inst", "sensor_mounts": "init_inst",
+                                           "transform_lookup": "transforms_inst"})])
+        self.assertEqual({mapper["framework"]["clock"] for mapper in [*relays, *mappers]}, {"simulation"})
+        # Each launcher that offers the platform lists the mapper's room_map on
+        # the robots' endpoint while the copy maps, and gives the planner the
+        # publishers of the tree that the transform server reads under each
+        # mapper option: while the mapper maps, the planner places a goal or
+        # an object in map.
+        planner = instance_of(combinations.load_json5(root / "openarm/fragments/motion_planner.json5", "motion_planner"),
+                              "planner_inst")
+        server = instance_of(base, "transforms_inst")
+
+        def tree_publishers(instance, adjustments, selection):
+            return instance["links"]["transforms"] + [
+                publisher for a in adjustments
+                if a["target"] == instance["instance_id"] and guard_holds(a.get("when", {}), selection)
+                for publisher in a.get("add_links", {}).get("transforms", [])]
+
+        for path in [path for path, robots in ROBOT_LAUNCHERS.items() if PLATFORM in robots]:
+            entries = robot_option(combinations.load_json5(root / path, path), PLATFORM)["adjustments"]
             with self.subTest(path=path):
-                document = combinations.load_json5(root / path, path)
-                listed = [a for a in robot_option(document, "botshare_sim")["adjustments"]
-                          if a.get("when") == {"mapper": "room_mapper"}]
+                listed = [a for a in entries if a.get("when") == {"mapper": "room_mapper"}]
                 self.assertEqual(listed, [{"target": "robot_control_inst", "when": {"mapper": "room_mapper"},
                                            "add_links": {"room_map": ["mapper_inst"]}}])
+            for mapper in axis_of(base, "mapper")["options"]:
+                selection = {"motion_planner": "motion_planner", "mapper": mapper}
+                with self.subTest(path=path, mapper=mapper):
+                    self.assertEqual(tree_publishers(planner, entries, selection),
+                                     tree_publishers(server, base["adjustments"], selection))
 
-    def test_the_bases_rig_renders_its_camera(self):
+    def test_the_platform_runs_the_bases_and_the_arms_tuning_on_one_backbone(self):
         root = Path(__file__).resolve().parents[2]
-        base = combinations.load_json5(root / ROBOT_FILES["botshare_sim"], "botshare_sim")
-        self.assertEqual(axis_of(base, "camera_rig")["options"],
-                         {"none": "../../common/fragments/none.json5", "cameras_sim": "cameras_sim.json5"})
-        # The rig renders one depth camera, the relay named as the camera of
-        # the model's description, in the simulation's rgbd_cameras slot.
-        # Its links and its control under each simulation are
-        # test_the_rendered_rig_binds_camera_control_per_simulation's.
-        relays = [instance for deployment in option_file(ROBOT_FILES["botshare_sim"], "cameras_sim.json5")["deployments"]
-                  for instance in deployment["instances"]]
-        self.assertEqual([relay["instance_id"] for relay in relays], ["base_camera"])
-        # The backbone takes its wheels and its outline from the URDF of the
-        # model it asks the initializer for: its arguments copy neither, and
-        # the robot adjusts nothing of it per rig. Its adjustments are its
-        # leaders, test_the_base_pairs_its_one_leader's, the mapper among the
-        # tree's publishers,
-        # test_the_bases_mapper_maps_from_its_lidar_and_publishes_on_its_tree's,
-        # and the odometry window under Isaac Sim,
+        platform = combinations.load_json5(root / ROBOT_FILES[PLATFORM], PLATFORM)
+        openarm = combinations.load_json5(root / ROBOT_FILES["openarm_sim"], "openarm_sim")
+        # One backbone drives the base, the lift and the arms. It carries
+        # openarm_sim's arms, so its arguments are the arms' of openarm_sim
+        # and the base's own, of which the arms and the base share two at one
+        # value. The backbone takes the base's wheels and outline from the
+        # URDF of the model it asks the initializer for, so the base's
+        # arguments copy neither. Its engine adjustments are openarm_sim's
+        # and the base's odometry window under Isaac Sim,
         # test_the_bases_odometry_window_spans_a_tenth_of_a_second_in_every_simulation's.
-        arguments = instance_of(base, "backbone_inst")["arguments"]
-        self.assertEqual(set(arguments), {"linear_limits", "angular_limits", "smoothing_frequency_hz", "velocity_rolling_window_size",
-                                          "rotate_to_heading_min_angle_rad", "min_turn_rate_rad_s", "min_forward_speed_m_s",
-                                          "min_backward_speed_m_s", "stop_answer_timeout_s", "lookup_timeout_s"})
-        # Until its commander, its navigator or the headset pairs a leader,
-        # the base's leader_base slot stands vacant, its reason naming all
-        # three.
-        leader = instance_of(base, "backbone_inst")["links"]["leader_base"]
+        backbone = instance_of(platform, "backbone_inst")
+        self.assertEqual(next(d["source"] for d in platform["deployments"]
+                              if "source" in d and backbone in d["instances"]),
+                         {"name": "botshare_openarm_backbone", "tag": "v1"})
+        base_arguments = {"linear_limits", "angular_limits", "smoothing_frequency_hz", "velocity_rolling_window_size",
+                          "rotate_to_heading_min_angle_rad", "min_turn_rate_rad_s", "min_forward_speed_m_s",
+                          "min_backward_speed_m_s", "stop_answer_timeout_s", "lookup_timeout_s"}
+        arm_arguments = instance_of(openarm, "backbone_inst")["arguments"]
+        self.assertEqual(base_arguments & set(arm_arguments), {"lookup_timeout_s", "stop_answer_timeout_s"})
+        self.assertEqual(set(backbone["arguments"]), base_arguments | set(arm_arguments))
+        self.assertEqual({key: backbone["arguments"][key] for key in arm_arguments}, arm_arguments)
+        def under_an_engine(document):
+            return [a for a in document["adjustments"] if set(a.get("when", {})) == {"simulation"}]
+        self.assertCountEqual(under_an_engine(platform), under_an_engine(openarm) + [
+            {"target": "backbone_inst", "when": {"simulation": "isaac_sim"},
+             "set_arguments": {"velocity_rolling_window_size": 6}}])
+        # The simulation stands the base, the lift and the limbs, each pair
+        # named by the backbone's link.
+        self.assertEqual({slot: backbone["links"][slot] for slot in
+                          ["base", "lift", "left_arm", "right_arm", "left_gripper", "right_gripper"]},
+                         {"base": "simulation_inst/bases", "lift": "simulation_inst/lifts",
+                          "left_arm": "simulation_inst/arms", "right_arm": "simulation_inst/arms",
+                          "left_gripper": "simulation_inst/grippers", "right_gripper": "simulation_inst/grippers"})
+        # Until a leader pairs, the base's leader_base slot stands vacant,
+        # its reason naming each of the four.
+        leader = backbone["links"]["leader_base"]
         self.assertEqual(set(leader), {"vacant"})
-        self.assertIn("robot_commander=drive_controls", leader["vacant"])
-        self.assertIn("navigator=base_navigator", leader["vacant"])
-        self.assertIn("xr_commander", leader["vacant"])
-        self.assertEqual([adjustment["when"] for adjustment in base["adjustments"]],
-                         [{"robot_commander": "drive_controls"}, HEADSET_LEADS_A_BASE,
-                          {"navigator": "base_navigator"}, {"mapper": "room_mapper"}, {"simulation": "isaac_sim"}])
-        # Every launcher lists the camera the rig renders on the MCP endpoint.
-        for path, robots in ROBOT_LAUNCHERS.items():
-            if "botshare_sim" not in robots:
-                continue
-            with self.subTest(path=path):
-                entries = robot_option(combinations.load_json5(root / path, path), "botshare_sim")["adjustments"]
-                self.assertIn({"target": SERVER, "when": {"camera_rig": "cameras_sim"},
-                               "add_links": {"depth_camera": ["base_camera"], "camera_profile": ["base_camera"],
-                                             "camera_geometry": ["base_camera"]}}, entries)
+        for word in ["robot_commander=drive_controls", "robot_commander=web_commander", "navigator=base_navigator",
+                     "xr_commander"]:
+            self.assertIn(word, leader["vacant"])
+        # The rig renders the wrist cameras the arms carry, the head camera
+        # on the lift's carriage and the base's camera, in that order.
+        self.assertEqual(rig_relays(ROBOT_FILES[PLATFORM], "cameras_sim"),
+                         ["wrist_left", "wrist_right", "head_camera", "base_camera"])
+        # The platform's adjustments, in order: its leaders,
+        # test_the_base_pairs_its_one_leader's, the headset's pose mode,
+        # test_every_robot_with_no_commander_of_its_own_pairs_into_the_stacks_headset's,
+        # the mapper among the tree's publishers,
+        # test_the_bases_mapper_maps_from_its_lidar_and_publishes_on_its_tree's,
+        # and the engine adjustments above.
+        self.assertEqual([(a["target"], a["when"]) for a in platform["adjustments"]], [
+            ("backbone_inst", {"robot_commander": "drive_controls"}),
+            ("backbone_inst", {"robot_commander": "web_commander"}),
+            ("backbone_inst", HEADSET_LEADS),
+            ("backbone_inst", HEADSET_LEADS_A_BASE),
+            ("backbone_inst", {"navigator": "base_navigator"}),
+            ("transforms_inst", {"mapper": "room_mapper"}),
+            ("backbone_inst", {"simulation": "isaac_sim"}),
+            ("backbone_inst", {"simulation": "isaac_sim"}),
+            ("backbone_inst", {"simulation": "waldo"})])
 
     def test_the_bases_odometry_window_spans_a_tenth_of_a_second_in_every_simulation(self):
         root = Path(__file__).resolve().parents[2]
         # The odometry's velocity is the mean of the wheel states of 0.1 s,
         # ros2_controllers' window of 10 at 100 Hz: under each simulation the
         # backbone's window holds that span at the simulation's state rate.
-        base = combinations.load_json5(root / ROBOT_FILES["botshare_sim"], "botshare_sim")
+        launcher = combinations.load_json5(root / "botshare_openarm_simulation.json5", "botshare_openarm_simulation")
+        base = combinations.load_json5(root / ROBOT_FILES[PLATFORM], PLATFORM)
         default_window = instance_of(base, "backbone_inst")["arguments"]["velocity_rolling_window_size"]
-        launcher = combinations.load_json5(root / "botshare_simulation.json5", "botshare_simulation")
         spans = {}
         for engine, path in axis_of(launcher, "simulation")["options"].items():
             rate = instance_of(combinations.load_json5(root / path, path), "simulation_inst")["arguments"]["state_rate_hz"]
             window = next((adjustment["set_arguments"]["velocity_rolling_window_size"] for adjustment in base["adjustments"]
-                           if adjustment["when"] == {"simulation": engine}), default_window)
+                           if adjustment.get("when") == {"simulation": engine}
+                           and "velocity_rolling_window_size" in adjustment.get("set_arguments", {})), default_window)
             spans[engine] = Fraction(window, rate)
         self.assertEqual(spans, dict.fromkeys(spans, Fraction(1, 10)))
 
     def test_the_bases_navigator_leads_it_around_what_its_camera_and_its_lidar_see(self):
         root = Path(__file__).resolve().parents[2]
-        base = combinations.load_json5(root / ROBOT_FILES["botshare_sim"], "botshare_sim")
-        # An axis of the robot's own, `one`, deployed as `none`: a copy runs
-        # the navigator only when its words select it.
+        base = combinations.load_json5(root / ROBOT_FILES[PLATFORM], PLATFORM)
+        # An axis of the robot's own, `one`, deployed as `none`: a copy
+        # runs the navigator only when its words select it.
         navigator_axis = axis_of(base, "navigator")
         self.assertEqual(navigator_axis["options"],
                          {"none": "../../common/fragments/none.json5", "base_navigator": "base_navigator.json5"})
         self.assertIsNone(navigator_axis.get("cardinality"))
         self.assertIn({"navigator": "none"}, base["deployments"])
+        # The navigator leads the base: the backbone pairs into its
+        # base slot.
+        self.assertIn({"target": "backbone_inst", "when": {"navigator": "base_navigator"},
+                       "set_links": {"leader_base": "navigator_inst/base"}}, base["adjustments"])
+        # The navigator reads the rig's camera or the lidar, so it
+        # requires one of them and is a consumer of the lidar, each
+        # rule saying what to select.
+        rule, = [c for c in base["constraints"] if c.get("when") == {"navigator": "base_navigator"}]
+        self.assertEqual(rule["requires"], [{"camera_rig": "cameras_sim"}, {"lidar_rig": "lidar_sim"}])
+        self.assertIn("select camera_rig=cameras_sim or lidar_rig=lidar_sim, or navigator=none", rule["reason"])
+        lidar_consumer, = [c for c in base["constraints"] if c.get("when") == {"lidar_rig": "lidar_sim"}]
+        self.assertIn({"navigator": "base_navigator"}, lidar_consumer["requires"])
+        self.assertIn("base_navigator (its grid reads them)", lidar_consumer["reason"])
         # One navigator on the simulation's clock. It reads what the base is
         # from the backbone, the sensors the base carries from the
         # initializer and odom's tree from the publishers the transform
@@ -1874,20 +2009,20 @@ class CombinationsTests(unittest.TestCase):
         # the rig's relays, the lidar's relay and the room mapper of the axes
         # that run them, and its map link stays vacant, saying what to select,
         # while no room mapper runs.
-        fragment = option_file(ROBOT_FILES["botshare_sim"], "base_navigator.json5")
+        fragment = option_file(ROBOT_FILES[PLATFORM], "base_navigator.json5")
         deployment, = fragment["deployments"]
         self.assertEqual(deployment["source"], {"name": "base_navigator", "tag": "v1"})
         navigator, = deployment["instances"]
         self.assertEqual(navigator["instance_id"], "navigator_inst")
         self.assertEqual(navigator["framework"], {"clock": "simulation"})
         relays = [instance["instance_id"]
-                  for rig in option_file(ROBOT_FILES["botshare_sim"], "cameras_sim.json5")["deployments"]
+                  for rig in option_file(ROBOT_FILES[PLATFORM], "cameras_sim.json5")["deployments"]
                   for instance in rig["instances"]]
         lidars = [instance["instance_id"]
-                  for rig in option_file(ROBOT_FILES["botshare_sim"], "lidar_sim.json5")["deployments"]
+                  for rig in option_file(ROBOT_FILES[PLATFORM], "lidar_sim.json5")["deployments"]
                   for instance in rig["instances"]]
         mappers = [instance["instance_id"]
-                   for deployment in option_file(ROBOT_FILES["botshare_sim"], "room_mapper.json5")["deployments"]
+                   for deployment in option_file(ROBOT_FILES[PLATFORM], "room_mapper.json5")["deployments"]
                    for instance in deployment["instances"]]
         links = dict(navigator["links"])
         unmapped = links.pop("room_map")
@@ -1906,31 +2041,19 @@ class CombinationsTests(unittest.TestCase):
              "set_links": {"room_map": mappers[0]}},
         ])
         self.assertEqual(len(mappers), 1)
-        # The navigator leads the base: the backbone pairs into its base slot.
-        self.assertIn({"target": "backbone_inst", "when": {"navigator": "base_navigator"},
-                       "set_links": {"leader_base": "navigator_inst/base"}}, base["adjustments"])
-        # The navigator reads the rig's camera or the lidar, so it requires
-        # one of them and is a consumer of each, each rule saying what to
-        # select.
-        rule, = [c for c in base["constraints"] if c.get("when") == {"navigator": "base_navigator"}]
-        self.assertEqual(rule["requires"], [{"camera_rig": "cameras_sim"}, {"lidar_rig": "lidar_sim"}])
-        self.assertIn("select camera_rig=cameras_sim or lidar_rig=lidar_sim, or navigator=none", rule["reason"])
-        lidar_consumer, = [c for c in base["constraints"] if c.get("when") == {"lidar_rig": "lidar_sim"}]
-        self.assertIn({"navigator": "base_navigator"}, lidar_consumer["requires"])
-        self.assertIn("base_navigator (its grid reads them)", lidar_consumer["reason"])
-        consumer, = [c for c in base["constraints"] if c.get("when") == {"camera_rig": "cameras_sim"}]
-        self.assertEqual(consumer["requires"],
-                         [{"robot_control": "robot_control"}, HEADSET_LEADS_A_BASE, {"navigator": "base_navigator"}])
-        self.assertIn("select navigator=base_navigator", consumer["reason"])
-        # Every launcher of the base lists the navigator's tools on the MCP
-        # endpoint whenever the navigator runs.
-        for path, robots in ROBOT_LAUNCHERS.items():
-            if "botshare_sim" not in robots:
-                continue
+        # The navigator's obstacles reach the first voxel of its grid above the
+        # platform's highest point, as the fragment derives it.
+        height, voxel = navigator["arguments"]["max_obstacle_height_m"], navigator["arguments"]["grid"]["voxel_size_m"]
+        self.assertAlmostEqual(height / voxel, math.floor(PLATFORM_TOP_M / voxel) + 1)
+        # Every launcher of the platform lists the navigator's tools on the MCP
+        # endpoint whenever the navigator runs, and writes nothing on the
+        # navigator, whose fragment holds its values.
+        for path in [path for path, robots in ROBOT_LAUNCHERS.items() if PLATFORM in robots]:
             with self.subTest(path=path):
-                entries = robot_option(combinations.load_json5(root / path, path), "botshare_sim")["adjustments"]
+                entries = robot_option(combinations.load_json5(root / path, path), PLATFORM)["adjustments"]
                 self.assertIn({"target": SERVER, "when": {"navigator": "base_navigator"},
                                "add_links": {"navigator": ["navigator_inst"]}}, entries)
+                self.assertEqual([a for a in entries if a["target"] == "navigator_inst"], [])
 
     def test_the_launcher_binds_the_leaders_telemetry_and_the_simulated_panels_cap(self):
         root = Path(__file__).resolve().parents[2]
@@ -1965,24 +2088,27 @@ class CombinationsTests(unittest.TestCase):
                     caps = [a for a in entries if "max_stream_ee_velocity_m_s" in a.get("set_arguments", {})]
                     self.assertEqual(caps, [{
                         "target": "commander_inst", "when": {"robot_commander": "web_commander"},
-                        "set_arguments": {"max_stream_ee_velocity_m_s": cap}}] if family_of(robot) == "openarm" else [])
+                        "set_arguments": {"max_stream_ee_velocity_m_s": cap}}] if ARMS[robot] == "openarm" else [])
 
     def test_the_rig_reaches_the_recorder_in_its_declared_order(self):
         root = Path(__file__).resolve().parents[2]
         # Binding order fixes the dataset's feature order, so the recorder's
         # camera links follow the rig axis's `provides`, the color cameras
-        # first and the one carrying depth last. A base runs no recorder.
+        # first and the one carrying depth last.
         for path, robots in ROBOT_LAUNCHERS.items():
             document = combinations.load_json5(root / path, path)
-            for robot in limbed(robots):
+            for robot in robots:
                 with self.subTest(path=path, robot=robot):
                     rig = "cameras" if path == "physical.json5" else "cameras_sim"
-                    relays = [instance["instance_id"] for deployment in option_file(ROBOT_FILES[robot], f"{rig}.json5")["deployments"]
-                              for instance in deployment["instances"]]
+                    relays = rig_relays(ROBOT_FILES[robot], rig)
                     filmed, = [a for a in robot_option(document, robot)["adjustments"]
                                if a["target"] == "recorder_inst" and a.get("when") == {"camera_rig": rig}]
-                    color = relays[:-1] if family_of(robot) == "openarm" else relays
-                    expected = {"color_cameras": color} | ({"rgbd_cameras": relays[-1:]} if family_of(robot) == "openarm" else {})
+                    # A robot with OpenArm arms films its wrist cameras in
+                    # color and its depth camera; the platform's base camera
+                    # is no viewpoint of the dataset.
+                    color = [relay for relay in relays if relay.startswith("wrist")] if robot in DEPTH_CAMERA else relays
+                    expected = {"color_cameras": color} | (
+                        {"rgbd_cameras": [DEPTH_CAMERA[robot]]} if robot in DEPTH_CAMERA else {})
                     self.assertEqual(filmed["add_links"], expected)
 
     def test_the_server_is_one_per_stack_and_takes_no_links_of_its_own(self):
@@ -2081,6 +2207,10 @@ class CombinationsTests(unittest.TestCase):
             ("physical.json5", "so101", {"camera": ["wrist"]}),
             ("so101_simulation.json5", "so101_sim", {
                 "camera": ["wrist"], "camera_profile": ["wrist"], "camera_geometry": ["wrist"]}),
+            ("botshare_openarm_simulation.json5", "botshare_openarm_sim", {
+                "camera": ["wrist_left", "wrist_right"], "depth_camera": ["head_camera", "base_camera"],
+                "camera_profile": ["wrist_left", "wrist_right", "head_camera", "base_camera"],
+                "camera_geometry": ["wrist_left", "wrist_right", "head_camera", "base_camera"]}),
         ]:
             with self.subTest(path=path, robot=robot):
                 document = combinations.load_json5(root / path, path)
@@ -2137,8 +2267,7 @@ class CombinationsTests(unittest.TestCase):
         # with a `none` option that switches the workflows off. In
         # so101_simulation `--with workflow_control` turns it on.
         # openarm_simulation does not carry it, and runs workflows through
-        # simulation_mcp. Nor does botshare_simulation: a base answers none
-        # of the director's contracts.
+        # simulation_mcp. Nor does botshare_openarm_simulation.
         for path, cardinality, options, deployed, fixed in [
             ("mcp/simulation_mcp.json5", "one",
              {"workflow_control": "fragments/workflow_control.json5"}, "workflow_control", True),
@@ -2156,10 +2285,37 @@ class CombinationsTests(unittest.TestCase):
                 axis, = [axis for axis in combinations.read_launcher(root, path).axes
                          if axis.name == "workflow_control"]
                 self.assertEqual(combinations.is_fixed(axis), fixed)
-        for path in ["openarm_simulation.json5", "botshare_simulation.json5"]:
+        for path in ["openarm_simulation.json5", "botshare_openarm_simulation.json5"]:
             with self.subTest(path=path):
                 document = combinations.load_json5(root / path, path)
                 self.assertNotIn("workflow_control", [axis["name"] for axis in document["components"]])
+
+    def test_the_peppy_count_is_the_count_peppys_check_gives(self):
+        # Measured with peppy dev-a4607a74: `peppy repo index . --check` on a
+        # copy of each launcher with one more `one` axis of two options,
+        # which doubles its space past PEPPY_COMBINATION_CEILING, so the
+        # check prints the space: 11560 and 12880.
+        root = Path(__file__).resolve().parents[2]
+        for path, count in [("botshare_openarm_simulation.json5", 5780), ("mcp/simulation_mcp.json5", 6440)]:
+            with self.subTest(path=path):
+                launcher = combinations.read_launcher(root, path)
+                self.assertEqual(combinations.peppy_selection_count(launcher), count)
+
+    def test_each_ceiling_holds_every_launcher_by_its_count(self):
+        # The planner's ceiling is the next power of two above the largest
+        # count of a launcher here, by the planner's count; peppy's count of
+        # each launcher is within peppy's ceiling.
+        root = Path(__file__).resolve().parents[2]
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            combinations.command_enumerate(root)
+        counts = collections.Counter(
+            line.split("\t")[1] for line in output.getvalue().splitlines() if line.startswith("combo\t"))
+        self.assertEqual(combinations.COMBINATION_CEILING, 1 << max(counts.values()).bit_length())
+        for name, path in combinations.read_index(root).items():
+            with self.subTest(launcher=name):
+                launcher = combinations.read_launcher(root, path)
+                self.assertLessEqual(combinations.peppy_selection_count(launcher), combinations.PEPPY_COMBINATION_CEILING)
 
     def test_physical_runs_the_workflows_unless_a_launch_selects_none(self):
         # The bare launch of physical runs the director and its endpoint and
@@ -2413,13 +2569,12 @@ class CombinationsTests(unittest.TestCase):
         # client shows before it adds the robot; the plan holds it to the
         # robot a plain join of the option adds.
         self.assertEqual({entry["option"]: entry["model"] for entry in scope["options"]},
-                         {"openarm_sim": "openarm_v2", "so101_sim": "so101",
-                          "botshare_sim": "botshare_base"})
+                         {"openarm_sim": "openarm_v2", "so101_sim": "so101"})
         # No option offers a feature: every OpenArm has the brain its entry
-        # selects, which the line of its option says, and the SO-101 and the
-        # base have no brain axis.
+        # selects, which the line of its option says, and the SO-101 has no
+        # brain axis.
         self.assertEqual({entry["option"]: entry.get("features", []) for entry in scope["options"]},
-                         {"openarm_sim": [], "so101_sim": [], "botshare_sim": []})
+                         {"openarm_sim": [], "so101_sim": []})
         self.assertIn("a brain on a hosted model", scope["options"][0]["description"])
         entries = {entry["robot"]: entry for entry in document["deployments"] if "robot" in entry}
         for entry in scope["options"]:
@@ -2435,24 +2590,20 @@ class CombinationsTests(unittest.TestCase):
                                   if len(description) > SCOPE_DESCRIPTION_MAX_CHARS], [])
                 # Every robot it adds runs no commander of its own: the
                 # endpoint lists its moves, and the stack's headset leads it.
-                # A base it adds runs no navigator either.
                 setup = entries[entry["option"]]["with"]
                 self.assertEqual(setup["robot_commander"], "none")
-                if family_of(entry["option"]) == BASE_FAMILY:
-                    self.assertEqual(setup["navigator"], "none")
 
-    def test_every_robot_offers_none_and_a_rig_with_a_consumer_rule(self):
+    def test_every_robot_offers_none_and_a_rig_with_a_consumer(self):
         root = Path(__file__).resolve().parents[2]
         none = "../../common/fragments/none.json5"
-        for path, commanders, rig, rigs in [
-            ("openarm/fragments/openarm.json5",
-             ["web_commander", "ker_commander", "none"], "cameras", ["cameras"]),
-            ("openarm/fragments/openarm_sim.json5",
-             ["web_commander", "ker_commander", "none"], "cameras_sim", ["none", "cameras_sim"]),
-            ("so101/fragments/so101.json5", ["so101_leader", "none"], "cameras", ["cameras"]),
-            ("so101/fragments/so101_sim.json5", ["so101_leader", "none"], "cameras_sim", ["cameras_sim"]),
-            ("botshare/fragments/botshare_sim.json5", ["drive_controls", "none"], "cameras_sim", ["none", "cameras_sim"]),
+        for option, commanders, rig, rigs in [
+            ("openarm", ["web_commander", "ker_commander", "none"], "cameras", ["cameras"]),
+            ("openarm_sim", ["web_commander", "ker_commander", "none"], "cameras_sim", ["none", "cameras_sim"]),
+            ("so101", ["so101_leader", "none"], "cameras", ["cameras"]),
+            ("so101_sim", ["so101_leader", "none"], "cameras_sim", ["cameras_sim"]),
+            ("botshare_openarm_sim", ["drive_controls", "web_commander", "none"], "cameras_sim", ["none", "cameras_sim"]),
         ]:
+            path = ROBOT_FILES[option]
             with self.subTest(path=path):
                 robot = combinations.load_json5(root / path, path)
                 axes = {axis["name"]: axis for axis in robot["components"]}
@@ -2470,20 +2621,24 @@ class CombinationsTests(unittest.TestCase):
                 self.assertCountEqual(axes["camera_rig"]["options"], rigs)
                 # The rig's streams need a consumer: the recorder of a robot
                 # that runs one, the robots' endpoint, or the stack's headset
-                # leading the robot.
+                # leading the robot. On botshare's platform the motion
+                # planner, its one option deployed by every copy, maps what
+                # the head camera sees, so the rig always has one and no rule
+                # holds it to another.
+                if option == PLATFORM:
+                    self.assertEqual([c for c in robot["constraints"] if c.get("when") == {"camera_rig": rig}], [])
+                    planner = axis_of(robot, "motion_planner")
+                    self.assertIsNone(planner.get("cardinality"))
+                    self.assertEqual(list(planner["options"]), ["motion_planner"])
+                    self.assertIn({"motion_planner": "motion_planner"}, robot["deployments"])
+                    continue
                 consumer = consumer_rule(robot, rig)
-                base = path.startswith(f"{BASE_FAMILY}/")
-                recorder = [] if base else [{"recorder": "lerobot_recorder"}]
-                requires = recorder + [{"robot_control": "robot_control"}, HEADSET_LEADS_A_BASE if base else HEADSET_LEADS]
+                requires = [{"recorder": "lerobot_recorder"}, {"robot_control": "robot_control"}, HEADSET_LEADS]
                 if path.startswith("openarm/"):
                     # An OpenArm's rig, physical or rendered, also feeds the
                     # brain's camera slot, so there the brain is a consumer
                     # too.
                     requires.append({"brain": BRAINS})
-                if base:
-                    # The base's navigator reads the rendered rig into its
-                    # grid, so there the navigator is a consumer too.
-                    requires.append({"navigator": "base_navigator"})
                 self.assertEqual(consumer["requires"], requires)
                 self.assertIn("launch with robot_control", consumer["reason"])
                 self.assertIn("robot_commander=none and launch with xr_commander", consumer["reason"])
@@ -2527,7 +2682,7 @@ class CombinationsTests(unittest.TestCase):
         # each links robot_identity to the initializer.
         for path, instance_id in [(ROBOT_FILES["openarm"], "backbone_inst"),
                                   (ROBOT_FILES["openarm_sim"], "backbone_inst"),
-                                  (ROBOT_FILES["botshare_sim"], "backbone_inst"),
+                                  (ROBOT_FILES[PLATFORM], "backbone_inst"),
                                   ("openarm/fragments/web_commander.json5", "commander_inst"),
                                   ("openarm/fragments/ker_commander.json5", "commander_inst")]:
             with self.subTest(path=path):
@@ -2550,7 +2705,8 @@ class CombinationsTests(unittest.TestCase):
         for launcher, robot in [("physical.json5", "openarm"),
                                 ("openarm_simulation.json5", "openarm_sim"),
                                 ("so101_simulation.json5", "openarm_sim"),
-                                ("mcp/simulation_mcp.json5", "openarm_sim")]:
+                                ("mcp/simulation_mcp.json5", "openarm_sim"),
+                                ("botshare_openarm_simulation.json5", "botshare_openarm_sim")]:
             with self.subTest(launcher=launcher):
                 document = combinations.load_json5(root / launcher, launcher)
                 self.assertEqual([a for a in robot_option(document, robot)["adjustments"]
@@ -2559,7 +2715,7 @@ class CombinationsTests(unittest.TestCase):
     def test_isaac_slows_the_simulated_backbones_state_rate(self):
         root = Path(__file__).resolve().parents[2]
         # Isaac publishes measured state once per rendered frame.
-        for robot in ["openarm_sim"]:
+        for robot in ["openarm_sim", PLATFORM]:
             document = combinations.load_json5(root / ROBOT_FILES[robot], robot)
             self.assertIn({"target": "backbone_inst", "when": {"simulation": "isaac_sim"},
                            "set_arguments": {"follower_state_rate_hz": 60}}, document["adjustments"])
@@ -2587,6 +2743,7 @@ class CombinationsTests(unittest.TestCase):
             ("openarm/fragments/openarm_sim.json5", [{"robot_commander": "web_commander"}, HEADSET_LEADS]),
             ("so101/fragments/so101.json5", [HEADSET_LEADS]),
             ("so101/fragments/so101_sim.json5", [HEADSET_LEADS]),
+            ("botshare/fragments/botshare_openarm_sim.json5", [{"robot_commander": "web_commander"}, HEADSET_LEADS]),
         ]:
             with self.subTest(path=path):
                 document = combinations.load_json5(root / path, path)
@@ -2603,18 +2760,22 @@ class CombinationsTests(unittest.TestCase):
         # stack's headset leads a robot with no commander of its own, whose
         # backbone pairs its pose and gripper sockets into it in pose mode
         # (`test_every_robot_with_no_commander_of_its_own_pairs_into_the_stacks_headset`).
+        # On botshare's platform the panel leads the base too, the backbone
+        # pairing its leader_base into the panel.
         openarm_sockets = ["leader_left_arm", "leader_right_arm", "leader_left_gripper", "leader_right_gripper"]
+        openarm_vacant = openarm_sockets + ["collision_ctrl", "leader_left_arm_pose", "leader_right_arm_pose"]
+        toggle = {"collision_ctrl": "commander_inst"}
         for path, vacant, releases in [
-            ("openarm/fragments/openarm.json5",
-             openarm_sockets + ["collision_ctrl", "leader_left_arm_pose", "leader_right_arm_pose"],
-             {"web_commander": openarm_sockets, "ker_commander": openarm_sockets}),
-            ("openarm/fragments/openarm_sim.json5",
-             openarm_sockets + ["collision_ctrl", "leader_left_arm_pose", "leader_right_arm_pose"],
-             {"web_commander": openarm_sockets, "ker_commander": openarm_sockets}),
+            ("openarm/fragments/openarm.json5", openarm_vacant,
+             {"web_commander": (openarm_sockets, toggle), "ker_commander": (openarm_sockets, None)}),
+            ("openarm/fragments/openarm_sim.json5", openarm_vacant,
+             {"web_commander": (openarm_sockets, toggle), "ker_commander": (openarm_sockets, None)}),
             ("so101/fragments/so101.json5", ["leader_arm", "leader_gripper", "leader_pose"],
-             {"so101_leader": ["leader_arm", "leader_gripper"]}),
+             {"so101_leader": (["leader_arm", "leader_gripper"], None)}),
             ("so101/fragments/so101_sim.json5", ["leader_arm", "leader_gripper", "leader_pose"],
-             {"so101_leader": ["leader_arm", "leader_gripper"]}),
+             {"so101_leader": (["leader_arm", "leader_gripper"], None)}),
+            ("botshare/fragments/botshare_openarm_sim.json5", openarm_vacant + ["leader_base"],
+             {"web_commander": (openarm_sockets, {"leader_base": "commander_inst/base", **toggle})}),
         ]:
             with self.subTest(path=path):
                 document = combinations.load_json5(root / path, path)
@@ -2622,13 +2783,12 @@ class CombinationsTests(unittest.TestCase):
                 self.assertEqual(backbone["arguments"]["upstream_mode"], "joints")
                 for slot in vacant:
                     self.assertEqual(set(backbone["links"][slot]), {"vacant"}, slot)
-                for leader, sockets in releases.items():
+                for leader, (sockets, pairs) in releases.items():
                     released, = [a for a in document["adjustments"]
                                  if a["target"] == "backbone_inst"
                                  and a.get("when") == {"robot_commander": leader}]
                     self.assertEqual(released["unset_links"], sockets)
-                    self.assertEqual(released.get("set_links"),
-                                     {"collision_ctrl": "commander_inst"} if leader == "web_commander" else None)
+                    self.assertEqual(released.get("set_links"), pairs)
         # A leader deploys its own commander and writes nothing outside it.
         for path in ["openarm/fragments/web_commander.json5", "openarm/fragments/ker_commander.json5",
                      "so101/fragments/so101_leader.json5"]:
@@ -2660,32 +2820,39 @@ class CombinationsTests(unittest.TestCase):
             ("openarm/fragments/openarm_sim.json5",
              {"wrist_left": "rgb_cameras", "wrist_right": "rgb_cameras", "chest": "rgbd_cameras"}),
             ("so101/fragments/so101_sim.json5", {"wrist": "rgb_cameras"}),
-            ("botshare/fragments/botshare_sim.json5", {"base_camera": "rgbd_cameras"}),
+            ("botshare/fragments/botshare_openarm_sim.json5",
+             {"wrist_left": "rgb_cameras", "wrist_right": "rgb_cameras", "head_camera": "rgbd_cameras",
+              "base_camera": "rgbd_cameras"}),
         ]:
             with self.subTest(path=path):
                 robot = combinations.load_json5(root / path, path)
+                # The rig's last file is the option's own, cameras_sim.json5.
                 rig_axis = axis_of(robot, "camera_rig")
-                self.assertEqual(rig_axis["options"]["cameras_sim"], "cameras_sim.json5")
-                rig = option_file(path, "cameras_sim.json5")
-                relays = [instance for deployment in rig["deployments"] for instance in deployment["instances"]]
+                self.assertEqual(combinations.fragment_parts(rig_axis["options"]["cameras_sim"], path)[-1],
+                                 "cameras_sim.json5")
+                rigs = rig_files(path, "cameras_sim")
+                relays = [instance for rig in rigs for deployment in rig["deployments"]
+                          for instance in deployment["instances"]]
                 self.assertEqual([relay["instance_id"] for relay in relays], list(cameras))
                 # Each relay pairs into the simulation's slot for its kind
                 # of camera, which holds every robot's pairs and knows the
                 # camera by the relay's id, reads its camera's frame from the
                 # initializer's sensor_mounts by that id, and writes its
                 # control slot vacant; Waldo, the one simulation with a camera
-                # response model, binds it, by the rig's own write on its
-                # relays.
+                # response model, binds it, by the write of the file that
+                # deploys the relay.
                 for relay in relays:
                     self.assertEqual(relay["links"]["simulation"], f"simulation_inst/{cameras[relay['instance_id']]}")
                     self.assertEqual(relay["links"]["sensor_mounts"], "init_inst")
                     self.assertEqual(set(relay["links"]["control"]), {"vacant"})
                     self.assertTrue(relay["links"]["control"]["vacant"].strip())
                     self.assertEqual(relay["framework"], {"clock": "simulation"})
-                self.assertEqual(rig["adjustments"], [
-                    {"target": target, "when": {"simulation": "waldo"}, "set_links": {"control": "simulation_inst"}}
-                    for target in cameras
-                ])
+                for rig in rigs:
+                    self.assertEqual(rig["adjustments"], [
+                        {"target": instance["instance_id"], "when": {"simulation": "waldo"},
+                         "set_links": {"control": "simulation_inst"}}
+                        for deployment in rig["deployments"] for instance in deployment["instances"]
+                    ])
                 # The browser scene commander's camera panel reads the
                 # cameras from the simulation, so the rig links nothing into
                 # the stack and a copy with a rig joins and leaves beside a
@@ -2693,7 +2860,7 @@ class CombinationsTests(unittest.TestCase):
                 self.assertNotIn("scene_commander_inst", [a["target"] for a in robot.get("adjustments", [])])
         # Rendering is what a rig costs the simulation, so the launcher asks
         # for it under the robot whose rig runs.
-        for launcher in ["openarm_simulation.json5", "so101_simulation.json5", "botshare_simulation.json5"]:
+        for launcher in ["openarm_simulation.json5", "so101_simulation.json5", "botshare_openarm_simulation.json5"]:
             with self.subTest(launcher=launcher):
                 document = combinations.load_json5(root / launcher, launcher)
                 for option in next(
@@ -2720,7 +2887,7 @@ class CombinationsTests(unittest.TestCase):
             ("openarm/fragments/openarm_sim.json5:openarm_v2", "openarm_v2", {"simulation": "simulation_inst"}, {"clock": "simulation"}),
             ("so101/fragments/so101.json5", "so101", {"simulation": vacancy, "limbs": ["follower_inst"]}, None),
             ("so101/fragments/so101_sim.json5", "so101", {"simulation": "simulation_inst"}, {"clock": "simulation"}),
-            ("botshare/fragments/botshare_sim.json5", "botshare_base", {"simulation": "simulation_inst"},
+            ("botshare/fragments/botshare_openarm_sim.json5", "botshare_openarm_v2", {"simulation": "simulation_inst"},
              {"clock": "simulation"}),
         ]:
             with self.subTest(path=path):
@@ -2752,10 +2919,10 @@ class CombinationsTests(unittest.TestCase):
                     self.assertEqual(entries["model"], "openarm_v2")
                 else:
                     self.assertNotIn("model", entries)
-        # The backbones of an OpenArm and of the base wait for the
+        # The backbones of an OpenArm and of the platform wait for the
         # initializer's robot_ready and ask it for the robot's model.
         for path in ["openarm/fragments/openarm.json5", "openarm/fragments/openarm_sim.json5",
-                     ROBOT_FILES["botshare_sim"]]:
+                     ROBOT_FILES[PLATFORM]]:
             with self.subTest(path=path):
                 links = instance_of(combinations.load_json5(root / path, path), "backbone_inst")["links"]
                 self.assertEqual((links["robot_init"], links["robot_identity"]), ("init_inst", "init_inst"))
@@ -2805,14 +2972,21 @@ class CombinationsTests(unittest.TestCase):
                 else:
                     self.assertEqual(links["other_transforms"], ["init_inst"])
         # The robot files and the fragments bind the tree; a launcher lists
-        # the robot's sensor mounts and lookups on the stack's server alone.
+        # the robot's sensor mounts and lookups on the stack's server, and on
+        # the platform adds the room mapper to the publishers of the planner,
+        # a file the platform shares with the OpenArm, as the robot file adds
+        # it to its transform server's,
+        # test_the_bases_mapper_maps_from_its_lidar_and_publishes_on_its_tree's.
         tree_slots = ["other_transforms", "transforms", "sensor_mounts", "transform_lookup"]
+        mapper_to_the_planner = {"target": "planner_inst", "when": {"motion_planner": "motion_planner", "mapper": "room_mapper"},
+                                 "add_links": {"transforms": ["mapper_inst"]}}
         for path, robots in ROBOT_LAUNCHERS.items():
             document = combinations.load_json5(root / path, path)
             for robot in robots:
                 with self.subTest(path=path, robot=robot):
                     self.assertEqual([a for a in robot_option(document, robot)["adjustments"]
-                                      if a["target"] != SERVER and any(writes_link(a, slot) for slot in tree_slots)], [])
+                                      if a["target"] != SERVER and any(writes_link(a, slot) for slot in tree_slots)],
+                                     [mapper_to_the_planner] if robot == PLATFORM else [])
 
     def test_a_backbone_names_its_downstream_links_after_its_limbs(self):
         root = Path(__file__).resolve().parents[2]
@@ -2843,10 +3017,12 @@ class CombinationsTests(unittest.TestCase):
         # on each: it tells a pair's robot by its copy and its limb by the
         # backbone link the pair comes from.
         slots = {"left_arm": "arms", "right_arm": "arms", "arm": "arms",
-                 "left_gripper": "grippers", "right_gripper": "grippers", "gripper": "grippers"}
+                 "left_gripper": "grippers", "right_gripper": "grippers", "gripper": "grippers",
+                 "base": "bases", "lift": "lifts"}
         for path, limbs in [
             ("openarm/fragments/openarm_sim.json5", openarm),
             ("so101/fragments/so101_sim.json5", ["arm", "gripper"]),
+            ("botshare/fragments/botshare_openarm_sim.json5", ["base", "lift", *openarm]),
         ]:
             with self.subTest(path=path):
                 robot = combinations.load_json5(root / path, path)
@@ -2945,16 +3121,16 @@ class CombinationsTests(unittest.TestCase):
                     self.assertEqual(launcher.unlisted, ())
                 elif path == "mcp/simulation_mcp.json5":
                     self.assertEqual(launcher.copies, [])
-                    self.assertEqual(launcher.unlisted, ("openarm_sim", "so101_sim", "botshare_sim"))
+                    self.assertEqual(launcher.unlisted, ("openarm_sim", "so101_sim"))
                 else:
                     first = {"openarm_simulation.json5": "openarm_sim", "so101_simulation.json5": "so101_sim",
-                             "botshare_simulation.json5": "botshare_sim"}
+                             "botshare_openarm_simulation.json5": "botshare_openarm_sim"}
                     self.assertEqual([(copy.name, copy.option) for copy in launcher.copies], [("alpha", first[path])])
                     self.assertEqual(launcher.unlisted, ())
         index = combinations.load_json5(root / "peppy_repository.json5", "index")
         self.assertEqual(index["launchers"]["physical"], {"path": "physical.json5"})
         self.assertEqual(index["launchers"]["so101_simulation"], {"path": "so101_simulation.json5"})
-        self.assertEqual(index["launchers"]["botshare_simulation"], {"path": "botshare_simulation.json5"})
+        self.assertEqual(index["launchers"]["botshare_openarm_simulation"], {"path": "botshare_openarm_simulation.json5"})
         self.assertEqual(index["launchers"]["simulation_mcp"], {"path": "mcp/simulation_mcp.json5"})
 
 
@@ -2979,8 +3155,7 @@ class CombinationsTests(unittest.TestCase):
             {"simulation": "waldo", "robot_control": "robot_control", "workflow_control": "workflow_control",
              "world_control": "world_control", "teleop": "xr_commander"})
         # Each robot's entry states, for every copy of the option, no
-        # commander of its own and the rendered rig, for the base no
-        # navigator, and for the OpenArm the
+        # commander of its own and the rendered rig, and for the OpenArm the
         # router brain and the motion planner: the ones `--join OPTION:NAME`
         # starts with the launch and the ones joined later without it, a v1
         # being one the simulations render no rig for and the planner plans
@@ -2993,12 +3168,10 @@ class CombinationsTests(unittest.TestCase):
                       "motion_planner": "motion_planner"}},
             {"robot": "so101_sim", "with": {"robot_commander": "none", "camera_rig": "cameras_sim",
                                             "motion_planner": "motion_planner"}},
-            {"robot": "botshare_sim", "with": {"robot_commander": "none", "camera_rig": "cameras_sim", "navigator": "none",
-                                               "lidar_rig": "lidar_sim", "mapper": "room_mapper"}},
         ])
         launcher = combinations.read_launcher(root, path)
         self.assertEqual(launcher.copies, [])
-        self.assertEqual(launcher.unlisted, ("openarm_sim", "so101_sim", "botshare_sim"))
+        self.assertEqual(launcher.unlisted, ("openarm_sim", "so101_sim"))
         # Every launch under Waldo: bare or with either robot named at
         # launch, with and without the scene commander, the robots' and the
         # world's endpoints each on or off. The workflows run in each, and
@@ -3012,7 +3185,6 @@ class CombinationsTests(unittest.TestCase):
                 self.assertIn((stack, ()), launched)
                 self.assertIn((stack, ("openarm_sim",)), launched)
                 self.assertIn((stack, ("so101_sim",)), launched)
-                self.assertIn((stack, ("botshare_sim",)), launched)
 
 
     def test_an_option_entry_may_carry_settings_shared_by_its_copies(self):

@@ -1,0 +1,43 @@
+// The rendered wrist cameras of an OpenArm's two arms, the part of a
+// rendered rig that the arms carry: one Arducam viewpoint per gripper,
+// rendered by the simulation, each relay republishing it on the
+// simulation's rgb_cameras slot as the rgb_camera contract under the
+// instance id of its physical twin in cameras.json5, so a simulated session
+// records the dataset image keys observation.images.wrist_left and
+// wrist_right. The camera_rig option of each robot that carries the arms
+// names this file first: the OpenArm's before its chest camera,
+// cameras_sim.json5, which says how each rendered relay links its control
+// and its frame, and botshare's platform's before its head camera and its
+// base's camera (botshare/fragments/botshare_openarm_sim.json5).
+{
+  peppy_schema: "launcher_fragment/v1",
+
+  deployments: [
+    {
+      source: { name: "sim_rgb_camera", tag: "v1" },
+      instances: [
+        { instance_id: "wrist_left",
+          links: {
+            simulation: "simulation_inst/rgb_cameras",
+            control: { vacant: "this simulation has no camera response model; every camera control refuses" },
+            sensor_mounts: "init_inst",
+          },
+          framework: { clock: "simulation" } },
+        { instance_id: "wrist_right",
+          links: {
+            simulation: "simulation_inst/rgb_cameras",
+            control: { vacant: "this simulation has no camera response model; every camera control refuses" },
+            sensor_mounts: "init_inst",
+          },
+          framework: { clock: "simulation" } },
+      ],
+    },
+  ],
+
+  adjustments: [
+    // Waldo models each rendered camera's response after the real device,
+    // so the relays forward their controls to it.
+    { target: "wrist_left",  when: { simulation: "waldo" }, set_links: { control: "simulation_inst" } },
+    { target: "wrist_right", when: { simulation: "waldo" }, set_links: { control: "simulation_inst" } },
+  ],
+}

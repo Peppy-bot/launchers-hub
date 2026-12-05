@@ -11,12 +11,12 @@
 // map, which the room mapper's map_poses place in odom.
 //
 // This file writes only the instance it deploys: the navigator axis of
-// botshare_sim.json5 selects it. That robot file supplies init_inst,
-// backbone_inst, the rendered camera, the lidar and the room mapper, and pairs
-// the backbone into the navigator's base slot; this file binds the ones the
-// robot runs to the navigator; the launcher that selects the robot lists the
-// navigator's tools on the robots' MCP endpoint. The robot stop and the base's
-// own moves stay the backbone's.
+// botshare_openarm_sim.json5, the platform, selects it. That robot file
+// supplies init_inst, backbone_inst, the rendered camera, the lidar and the
+// room mapper, and pairs the backbone into the navigator's base slot; this
+// file binds the ones the robot runs to the navigator; the launcher that
+// selects the robot lists the navigator's tools on the robots' MCP endpoint.
+// The robot stop and the base's own moves stay the backbone's.
 {
   peppy_schema: "launcher_fragment/v1",
 
@@ -51,10 +51,14 @@
             },
             // One voxel: the floor's own voxels hold no obstacle.
             min_obstacle_height_m: 0.05,
-            // The first voxel above the base's highest point, its cover's
-            // top 0.295 m up (its URDF's chassis box): what the base meets is
-            // an obstacle, and a top above it is driven under.
-            max_obstacle_height_m: 0.3,
+            // The first voxel above the highest point of every part of the
+            // robot the base's footprint counts, the head camera's top on the
+            // lift's carriage with the lift at its upper limit, 1.5993 m up
+            // (its URDF's collision box): what the platform meets is an
+            // obstacle at every height of its lift, and a top above it is
+            // driven under. The arms move apart from the base, as
+            // base_state's footprint leaves them out.
+            max_obstacle_height_m: 1.6,
             // The first whole voxel past a wheel's 0.1 m radius: a drop
             // deeper than a wheel's radius stops the base.
             max_step_down_m: 0.15,
@@ -102,7 +106,7 @@
             // 104-105, 110-111, 68-69, 70-71, 94-95, 96-97, 88-89, 90-91 and
             // 77-79. The approach speed, min_approach_linear_velocity_m_s, lies
             // above the deadband along x of the backbone's linear_limits
-            // (botshare_sim.json5), so the base closes on its goal.
+            // (botshare_openarm_sim.json5), so the base closes on its goal.
             controller: {
               lookahead_time_s: 1.5,
               min_lookahead_dist_m: 0.3,

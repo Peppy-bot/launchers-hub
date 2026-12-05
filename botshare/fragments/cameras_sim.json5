@@ -1,8 +1,8 @@
-// The botshare base's Gemini 336L, rendered by the simulation as an rgbd
-// producer, color and depth aligned because both come from one rendered
-// camera. The relay pairs into the simulation's rgbd_cameras slot and
-// presents the rgbd_camera contract, and describes the camera through
-// camera_profile. The slot holds any
+// botshare's platform's base camera, the Gemini 336L at the front of its
+// base, rendered by the simulation as an rgbd producer, color and depth
+// aligned because both come from one rendered camera. The relay pairs into
+// the simulation's rgbd_cameras slot and presents the rgbd_camera contract,
+// and describes the camera through camera_profile. The slot holds any
 // number of pairs: the simulation tells a pair's robot by its copy and its
 // camera by the relay's name in that copy, the instance id written here.
 //
@@ -18,8 +18,9 @@
 //
 // The launcher binds the rig to the stack's MCP endpoint, the rendered relay
 // listed with its profile and geometry. The simulation renders the camera
-// where its botshare_base model's description places it on the chassis,
-// at that model's intrinsics and rate.
+// where botshare_openarm_v2's description places it on the base's chassis,
+// at that model's intrinsics and rate. The platform's camera_rig option names
+// this file last, after its wrist cameras and its head camera.
 {
   peppy_schema: "launcher_fragment/v1",
 

@@ -1,0 +1,236 @@
+{
+  peppy_schema: "launcher/v1",
+  description: [
+    "botshare's OpenArm-ready platform in a simulation: Waldo, unless a launch word selects another simulation, and one simulated platform named alpha, botshare.ai's OpenAMRobot 2.0 base on two driven wheels with a lift on it that carries two OpenArm v2 arms and their grippers. It opens no device, so it launches on a machine with no botshare or OpenArm hardware.",
+    "The simulation is the stack, and the robot is a copy, alpha, a simulated platform with no commander of its own, which the goals of base_motion, lift_motion, limb_motion and postures drive, its ids minted under its name: alpha_init_inst, alpha_backbone_inst, alpha_planner_inst. `stack remove` takes a copy off and `stack join` adds one, the simulation running throughout, and `--join OPTION:NAME` names another copy at launch.",
+    "`peppy stack launch botshare_openarm_simulation`: Waldo and one platform.",
+    "`peppy stack launch botshare_openarm_simulation --with mujoco`: the same platform in MuJoCo.",
+    "`peppy stack launch botshare_openarm_simulation --with isaac_sim`: the same platform in Isaac Sim.",
+    "`peppy stack launch botshare_openarm_simulation --with robot_control`: the platform driven over MCP.",
+    "`peppy stack launch botshare_openarm_simulation --with robot_control,alpha.cameras_sim`: driven over MCP, its cameras served: the wrist cameras of its arms, the head camera on its lift and its base's depth camera.",
+    "`peppy stack launch botshare_openarm_simulation --with robot_control,alpha.lidar_sim,alpha.room_mapper`: driven over MCP, mapping the rooms it drives in with its lidar, saving the maps by name and localized in the loaded one.",
+    "`peppy stack launch botshare_openarm_simulation --with alpha.drive_controls`: alpha's base driven by hand from Waldo's page, with its stick, the arrow keys or a gamepad. The lift's step controls are on the browser panel, `--with alpha.web_commander`, alpha's commander in place of the drive controls, and on the stack's headset, `--with xr_commander`, which steps alpha's lift while alpha runs no commander and no navigator; each drives the base too.",
+    "`peppy stack launch botshare_openarm_simulation --with alpha.web_commander`: alpha's arms, base and lift driven from the browser panel.",
+    "`peppy stack launch botshare_openarm_simulation --with xr_commander`: alpha's arms, base and lift driven by hand from the stack's headset, in any simulation.",
+    "`peppy stack launch botshare_openarm_simulation --with robot_control,alpha.cameras_sim,alpha.base_navigator`: driven over MCP, its navigator driving its base around what the base's depth camera sees.",
+    "`peppy stack launch botshare_openarm_simulation --with robot_control,alpha.lidar_sim,alpha.room_mapper,alpha.base_navigator`: driven over MCP, its navigator driving its base around what its lidar sees, and to poses in the room mapper's loaded map.",
+    "`peppy stack launch botshare_openarm_simulation --join botshare_openarm_sim:bravo`: two platforms, alpha and bravo.",
+    "`peppy stack join botshare_openarm_sim:charlie`: another platform beside the copies already standing.",
+    "Every simulation stands as many platforms as the machines can run, each joined copy bringing its own. A copy named with `--join` is composed as a join, as `stack join` is, and a join cannot turn rendering on: the simulation renders when the copy this launcher lists selects its rig, as the fifth command above does, and `--with cameras_sim` on a join is refused on a launch without one.",
+    "`--with robot_control` serves the robots' MCP endpoint, http://127.0.0.1:8900/robot_control/v1/mcp, where every robot is listed and a model drives the platform's arms and grippers through limb_motion and postures, its lift through lift_motion and its base through base_motion, and through base_navigation where its navigator runs, reads its limbs, its lift and its odometry, stops it, plans its arms' paths with its motion planner, sees through its cameras and, on a platform that maps, maps the rooms, saves and loads the maps and localizes the base in them, and the framework's, http://127.0.0.1:8903/framework_controls/v1/mcp, where a client halts the stack and adds no robot.",
+    "`--with alpha.drive_controls` gives alpha Waldo's drive controls as its commander, which lead its base on drive_link; Waldo's page lists every base that selects them and drives the one chosen. The lift's step controls are on the browser panel, alpha's commander in place of the drive controls, and on the stack's headset, which steps alpha's lift while alpha runs no commander and no navigator. `--with alpha.web_commander` gives alpha the browser panel as its commander, which streams its arms and grippers, leads its base on drive_link and steps its lift: its Step up and Step down buttons, PageUp and PageDown, and a gamepad's right stick, up and down, while its right shoulder button is held. `--with xr_commander` runs the stack's headset, which leads every robot that runs no commander of its own, one at a time, chosen on the headset's page: its arms, and its base and its lift when it runs no navigator, the lift stepped by the right thumbstick's up and down. `--with alpha.base_navigator` gives alpha its navigator, which leads its base for base_navigation's goals. A base has one leader: the drive controls under Waldo alone, the browser panel, the headset, or its navigator.",
+  ],
+
+  components: [
+    {
+      name: "simulation",
+      cardinality: "one",
+      provides: ["simulation_inst"],
+      options: {
+        mujoco: "simulation/fragments/mujoco.json5",
+        isaac_sim: "simulation/fragments/isaac_sim.json5",
+        waldo: "simulation/fragments/waldo.json5",
+      },
+    },
+    // The robots' MCP endpoint, selected with `--with robot_control`, and
+    // the framework's endpoint beside it, whose fleet tools halt the stack.
+    // Every robot is listed on the robots' endpoint with its moves.
+    {
+      name: "robot_control",
+      cardinality: "zero_or_one",
+      options: {
+        robot_control: {
+          fragments: ["mcp/fragments/framework_controls.json5", "mcp/fragments/robot_control.json5"],
+        },
+      },
+    },
+    // The stack's teleoperation headset, selected with `--with
+    // xr_commander`: a robot running no commander of its own pairs its arms
+    // into it, and its base too when it runs no navigator, and the headset
+    // drives the one chosen on its page.
+    {
+      name: "teleop",
+      cardinality: "zero_or_one",
+      options: {
+        xr_commander: "teleop/fragments/xr_commander.json5",
+      },
+    },
+    // botshare's simulated platform. Every simulation stands any number of
+    // them.
+    {
+      name: "robot",
+      cardinality: "zero_or_more",
+      options: {
+        botshare_openarm_sim: {
+          fragments: ["botshare/fragments/botshare_openarm_sim.json5"],
+          adjustments: [
+            // Listed on the MCP endpoint: who it is, its guide, what its limbs
+            // measure, how close its arms stand, where it carries its sensors,
+            // where its frames stand, the moves a model drives its arms by,
+            // what its base is and where its odometry places it, its base's
+            // moves, where its lift stands and its lift's moves, and the stop
+            // that ends them all.
+            { target: "robot_control_inst",
+              add_links: { identity: ["init_inst"], guide: ["init_inst"], limb_state: ["backbone_inst"], collision: ["backbone_inst"],
+                           sensor_mounts: ["init_inst"], transform_lookup: ["transforms_inst"],
+                           postures: ["backbone_inst"], limb_motion: ["backbone_inst"],
+                           base_state: ["backbone_inst"], base_motion: ["backbone_inst"],
+                           lift_state: ["backbone_inst"], lift_motion: ["backbone_inst"], robot_stop: ["backbone_inst"] } },
+            // Listed on the MCP endpoint with profile and geometry.
+            { target: "robot_control_inst", when: { camera_rig: "cameras_sim" },
+              add_links: { camera: ["wrist_left", "wrist_right"], depth_camera: ["head_camera", "base_camera"],
+                           camera_profile: ["wrist_left", "wrist_right", "head_camera", "base_camera"],
+                           camera_geometry: ["wrist_left", "wrist_right", "head_camera", "base_camera"] } },
+            // The navigator's tools, listed beside the moves.
+            { target: "robot_control_inst", when: { navigator: "base_navigator" },
+              add_links: { navigator: ["navigator_inst"] } },
+            // Listed on the MCP endpoint with its maps and its place in the
+            // loaded one, while it maps with its lidar.
+            { target: "robot_control_inst", when: { mapper: "room_mapper" },
+              add_links: { room_map: ["mapper_inst"] } },
+            // The brain's tools, listed beside the moves.
+            { target: "robot_control_inst", when: { brain: ["ai_brain_vla", "vlm_router_brain"] },
+              add_links: { item_perception: ["brain_inst"], item_manipulation: ["brain_inst"], brain_model: ["brain_inst"] } },
+            // The motion planner's tools, listed beside the moves.
+            { target: "robot_control_inst", when: { motion_planner: "motion_planner" },
+              add_links: { planner: ["planner_inst"] } },
+            // An episode also starts from the MCP endpoint.
+            { target: "robot_control_inst", when: { recorder: "lerobot_recorder" },
+              add_links: { recorder: ["recorder_inst"] } },
+            // The stack's headset leads a robot with no commander of its own:
+            // the backbone pairs into it (the robot's fragment), the headset's
+            // buttons reach the robot's postures and recorder, and a squeeze
+            // stops the moves in flight on the robot, its arms', its lift's
+            // and its base's, through its robot_stop.
+            { target: "headset_inst", when: { teleop: "xr_commander", robot_commander: "none" },
+              add_links: { postures: ["backbone_inst"], robot_stop: ["backbone_inst"] } },
+            { target: "headset_inst", when: { teleop: "xr_commander", robot_commander: "none", recorder: "lerobot_recorder" },
+              add_links: { recorder: ["recorder_inst"] } },
+            // The headset steps the lift of the robot whose base it leads.
+            { target: "headset_inst", when: { teleop: "xr_commander", robot_commander: "none", navigator: "none" },
+              add_links: { lift_state: ["backbone_inst"], lift_motion: ["backbone_inst"] } },
+            // The stack's headset shows the rig in its panels while it leads
+            // this robot.
+            { target: "headset_inst", when: { teleop: "xr_commander", robot_commander: "none", camera_rig: "cameras_sim" },
+              add_links: { color_cameras: ["wrist_left", "wrist_right"], rgbd_cameras: ["head_camera", "base_camera"] } },
+            // The panel steps the lift and reads where it stands, which
+            // places the arms' bases; the backbone pairs its base into the
+            // panel's base slot (the robot's fragment).
+            { target: "commander_inst", when: { robot_commander: "web_commander" },
+              set_links: { lift_state: "backbone_inst", lift_motion: "backbone_inst" },
+              unset_links: ["base"] },
+            // The panel streams the live cap the simulated backbone starts on.
+            { target: "commander_inst", when: { robot_commander: "web_commander" },
+              set_arguments: { max_stream_ee_velocity_m_s: 0.5 } },
+            // Dataset identity, by engine.
+            { target: "recorder_inst", when: { simulation: "mujoco" },
+              set_arguments: { robot_type: "botshare_openarm_v2_mujoco", storage_root: "/tmp/lerobot_botshare_mujoco" } },
+            { target: "recorder_inst", when: { simulation: "isaac_sim" },
+              set_arguments: { robot_type: "botshare_openarm_v2_isaac", storage_root: "/tmp/lerobot_botshare_isaac" } },
+            { target: "recorder_inst", when: { simulation: "waldo" },
+              set_arguments: { robot_type: "botshare_openarm_v2_waldo", storage_root: "/tmp/lerobot_botshare_waldo" } },
+            // The recorder films the rig; binding order fixes the dataset's
+            // feature order.
+            { target: "recorder_inst", when: { camera_rig: "cameras_sim" },
+              add_links: { color_cameras: ["wrist_left", "wrist_right"], rgbd_cameras: ["head_camera"] } },
+            // The brain sees through the head camera the rendered rig binds,
+            // color and depth from one producer, as an OpenArm's brain sees
+            // through its chest camera, and names it by the instance id it
+            // runs under; ai_brain_vla also enrols the catalogue's table
+            // objects under Waldo, and vlm_router_brain asks a hosted model,
+            // as on an OpenArm.
+            { target: "brain_inst", when: { brain: ["ai_brain_vla", "vlm_router_brain"] },
+              set_arguments: { camera_name: "head_camera" } },
+            { target: "brain_inst", when: { brain: "ai_brain_vla", simulation: "waldo" },
+              set_arguments: { perception_gallery: "waldo_catalogue" } },
+            { target: "brain_inst", when: { brain: ["ai_brain_vla", "vlm_router_brain"], camera_rig: "cameras_sim" },
+              set_links: { camera: "head_camera", geometry: "head_camera" } },
+            // The router brain's aligning model looks through the wrist
+            // cameras the rig renders; its wrist_cameras parameter names
+            // each arm's camera by these instance ids.
+            { target: "brain_inst", when: { brain: "vlm_router_brain", camera_rig: "cameras_sim" },
+              add_links: { wrist_cameras: ["wrist_left", "wrist_right"] } },
+            // The router brain aligns its grab and its place with a catalog
+            // model, which looks through the arm's wrist camera and the head
+            // camera above the item or the spot before the descent; it needs
+            // OPENROUTER_API_KEY in the launching shell. The node's own
+            // default, "scripted", moves with no model call.
+            { target: "brain_inst", when: { brain: "vlm_router_brain" },
+              set_arguments: { manipulation_model: "gpt-6-astra" } },
+            // The router brain plans the arm's transits with the copy's
+            // motion planner, and keeps the planner's scene equal to what it
+            // holds.
+            { target: "brain_inst", when: { brain: "vlm_router_brain", motion_planner: "motion_planner" },
+              set_links: { motion_planning: "planner_inst" } },
+            // The planner holds the lift where lift_states last measured it,
+            // and its map spans the arms over the lift's whole stroke: the
+            // extent of either arm's collision meshes over 30000 drawn
+            // configurations inside its limits, at the lift's lower limit and
+            // at its upper limit, between which the lift moves every point it
+            // carries along z alone, for each of three seeds (x -0.366 to
+            // 0.845, y -0.765 to 0.764, z 0.391 to 1.958; the seeds agree
+            // within 4.3 mm), grown by the clearance a checked state keeps
+            // (min_clearance_m + 1 mm) and rounded out to the voxel grid, its
+            // top a voxel further, which adds 9.8 mm or more, more than the
+            // seeds disagree by. An occupied voxel outside it lies
+            // farther from the arms than any check reads. max_range_m: the
+            // farthest corner of the map from the head camera, 1.647 m with
+            // the lift at its upper limit and less below it: every point of
+            // the map is in range.
+            { target: "planner_inst", when: { motion_planner: "motion_planner" },
+              set_arguments: { map_min_x_m: -0.42, map_min_y_m: -0.82, map_min_z_m: 0.34,
+                               map_max_x_m: 0.90, map_max_y_m: 0.82, map_max_z_m: 2.02, max_range_m: 1.65 },
+              set_links: { lift_state: "backbone_inst" } },
+            // The planner maps what the rig's head camera sees.
+            { target: "planner_inst", when: { motion_planner: "motion_planner", camera_rig: "cameras_sim" },
+              set_links: { camera: "head_camera", geometry: "head_camera" } },
+            // The room mapper publishes map to odom on the robot's tree, so
+            // the planner takes it among the tree's publishers, as the
+            // transform server does, and places a goal or an object in map.
+            { target: "planner_inst", when: { motion_planner: "motion_planner", mapper: "room_mapper" },
+              add_links: { transforms: ["mapper_inst"] } },
+            // The commander, recorder, brain and planner are the OpenArm's,
+            // shared with the physical robot.
+            { target: "commander_inst", set_framework: { clock: "simulation" } },
+            { target: "recorder_inst", set_framework: { clock: "simulation" } },
+            { target: "brain_inst", set_framework: { clock: "simulation" } },
+            { target: "planner_inst", set_framework: { clock: "simulation" } },
+            // Rendering, while this robot films.
+            { target: "simulation_inst", when: { camera_rig: "cameras_sim" },
+              set_arguments: { cameras_enabled: true } },
+          ],
+        },
+      },
+    },
+  ],
+
+  // Component deployments: the entry names the component and its option,
+  // and the robot entry lists the copy the launch starts, set up as its
+  // fragment deploys it; `--join OPTION:NAME` names another.
+  deployments: [
+    { simulation: "waldo" },
+    { robot: "botshare_openarm_sim", instances: [{ instance_id: "alpha" }] },
+  ],
+
+  adjustments: [
+    // The server reads the simulation's clock, as every instance a robot
+    // copy runs does; each simulated robot's fragment binds its own.
+    { target: "robot_control_inst", set_framework: { clock: "simulation" } },
+    // The framework's endpoint serves its fleet target alone: this file
+    // offers an MCP client no robot to add, so its stack target stays
+    // vacant, and every robot joins from the command line.
+    { target: "framework_controls_inst",
+      set_daemon_scopes: { stack: { vacant: "this launcher offers MCP clients no robot to add: robots join from the command line" } } },
+    // The stack's headset reads the simulation's clock like every instance
+    // a robot copy runs does, and Waldo's headset panel shows it: the link
+    // that opens its page in the headset.
+    { target: "headset_inst", set_framework: { clock: "simulation" } },
+    { target: "simulation_inst", when: { simulation: "waldo", teleop: "xr_commander" },
+      add_links: { headsets: ["headset_inst"] } },
+    // The headset holds the cameras of the robot it drives at their own
+    // rate through Waldo's sensor streams, which render them at 1 Hz while
+    // no client holds them.
+    { target: "headset_inst", when: { simulation: "waldo", teleop: "xr_commander" },
+      set_links: { sensor_streams: "simulation_inst" } },
+  ],
+}

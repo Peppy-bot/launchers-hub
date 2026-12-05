@@ -73,7 +73,7 @@
             // deadline_ms on the robots' MCP endpoint (mcp-hub
             // robot/robot_control.json5) and the headset's call_timeout_s
             // (nodes-hub xr_commander/src/xr_commander/fleet.py), by 0.5 s
-            // for the call's round trip, as the botshare base's: a stop the
+            // for the call's round trip, as on botshare's platform: a stop the
             // backbone does not answer gives its own error before its
             // caller's wait runs out.
             stop_answer_timeout_s: 1.5,

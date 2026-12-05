@@ -1,8 +1,8 @@
 {
   peppy_schema: "repository/v1",
   launchers: {
-    botshare_simulation: {
-      path: "botshare_simulation.json5"
+    botshare_openarm_simulation: {
+      path: "botshare_openarm_simulation.json5"
     },
     openarm_simulation: {
       path: "openarm_simulation.json5"

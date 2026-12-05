@@ -416,7 +416,18 @@ class VerificationPathsTests(unittest.TestCase):
             with self.assertRaises(e2e.VerificationError):
                 e2e.run_e2e()
 
-        self.assertIn(["peppy", "stack", "launch", "so101_simulation", "--with", "mujoco,workflow_control"], calls)
+        self.assertIn(
+            [
+                "peppy",
+                "stack",
+                "launch",
+                "so101_simulation",
+                "--with",
+                "mujoco,workflow_control",
+                *e2e.BUILD_IDLE_TIMEOUT,
+            ],
+            calls,
+        )
         self.assertIn(["peppy", "stack", "reset"], calls)
 
 

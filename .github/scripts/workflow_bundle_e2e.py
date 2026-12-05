@@ -39,6 +39,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
+from launcher_combinations import BUILD_IDLE_TIMEOUT
+
 
 DIRECTOR_INSTANCE = "workflow_director_inst"
 ROBOT_NAME = "alpha"
@@ -769,7 +771,7 @@ def run_e2e(*, skip_launch: bool = False) -> None:
         if not skip_launch:
             print(f"[e2e] Launching {LAUNCHER_NAME} --with {LAUNCHER_WITH}", flush=True)
             run_peppy(
-                ["stack", "launch", LAUNCHER_NAME, "--with", LAUNCHER_WITH],
+                ["stack", "launch", LAUNCHER_NAME, "--with", LAUNCHER_WITH, *BUILD_IDLE_TIMEOUT],
                 timeout=LAUNCH_TIMEOUT_S,
                 expected_code=EXIT_COMPLETED,
             )

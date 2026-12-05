@@ -1116,6 +1116,51 @@ SCOPE_HEADLINES = {
     ScopeKind.NOTHING: "Running nothing",
 }
 
+#: Fragment that brings the workflow director into a launcher. Any change to a
+#: launcher or fragment composing it triggers the workflow bundle end-to-end job.
+WORKFLOW_CONTROL_FRAGMENT = "mcp/fragments/workflow_control.json5"
+
+
+def workflow_launcher_files(root, base_root=None):
+    """Repository-relative paths belonging to launchers that reference workflow_control."""
+    files = set()
+    for launcher in read_inventory(root):
+        if WORKFLOW_CONTROL_FRAGMENT in launcher.files:
+            files |= launcher.files
+    if base_root is not None:
+        for launcher in read_base_inventory(base_root):
+            if WORKFLOW_CONTROL_FRAGMENT in launcher.files:
+                files |= launcher.files
+    return files
+
+
+def workflow_e2e_needed(scope, workflow_files):
+    """Whether the workflow bundle end-to-end check must run for `scope`."""
+    if scope.kind is ScopeKind.EVERYTHING:
+        return True
+    if scope.kind is ScopeKind.CHANGED:
+        return any(path in workflow_files for path in scope.changed)
+    return False
+
+
+def set_touches_sibling(resolved_set_json):
+    """Whether `hub-ci-peppy`'s `set` output includes a non-default branch in peppy or a sibling hub."""
+    if not resolved_set_json or not resolved_set_json.strip():
+        return False
+    try:
+        data = json.loads(resolved_set_json)
+    except ValueError:
+        return False
+    peppy = data.get("peppy") or {}
+    if peppy.get("ref") not in (None, "dev"):
+        return True
+    for hub_name, entry in (data.get("hubs") or {}).items():
+        if hub_name == "launchers-hub":
+            continue
+        if isinstance(entry, dict) and entry.get("ref") not in (None, "main", "checkout"):
+            return True
+    return False
+
 
 def command_scope(root, changed_files_path, base_root, scope_path):
     launcher_files = set()
@@ -1131,7 +1176,8 @@ def command_scope(root, changed_files_path, base_root, scope_path):
     print(headline)
     append_to_env_file("GITHUB_STEP_SUMMARY", f"\n{headline}\n")
     planned = "false" if scope.kind is ScopeKind.NOTHING else "true"
-    append_to_env_file("GITHUB_OUTPUT", f"any={planned}\n")
+    workflow_e2e = "true" if workflow_e2e_needed(scope, workflow_launcher_files(root, base_root)) else "false"
+    append_to_env_file("GITHUB_OUTPUT", f"any={planned}\nworkflow_e2e={workflow_e2e}\n")
 
 
 def append_to_env_file(variable, text):

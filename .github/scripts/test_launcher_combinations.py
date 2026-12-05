@@ -3,6 +3,7 @@ import contextlib
 from fractions import Fraction
 import io
 import json
+import math
 from pathlib import Path
 import posixpath
 import os
@@ -346,6 +347,10 @@ ARMS = {"openarm": "openarm", "openarm_sim": "openarm", "so101": "so101", "so101
 #: botshare's platform, the one robot option on a mobile base, whose arms
 #: ride a lift.
 PLATFORM = "botshare_openarm_sim"
+#: The platform's highest point, in m: the head camera's top on the lift's
+#: carriage with the lift at its upper limit, in botshare_openarm_v2's URDF
+#: (public-peppy-libs robot_description).
+PLATFORM_TOP_M = 1.5993
 #: The camera the brain, the motion planner and the recorder of each robot
 #: with OpenArm arms read depth from: an OpenArm's chest camera, and the head
 #: camera on the platform's lift.
@@ -2038,10 +2043,10 @@ class CombinationsTests(unittest.TestCase):
              "set_links": {"room_map": mappers[0]}},
         ])
         self.assertEqual(len(mappers), 1)
-        # The navigator's obstacles reach up to the platform's highest point,
-        # a whole number of the grid's voxels, as the fragment writes it.
+        # The navigator's obstacles reach the first voxel of its grid above the
+        # platform's highest point, as the fragment derives it.
         height, voxel = navigator["arguments"]["max_obstacle_height_m"], navigator["arguments"]["grid"]["voxel_size_m"]
-        self.assertAlmostEqual(height / voxel, round(height / voxel))
+        self.assertAlmostEqual(height / voxel, math.floor(PLATFORM_TOP_M / voxel) + 1)
         # Every launcher of the platform lists the navigator's tools on the MCP
         # endpoint whenever the navigator runs, and writes nothing on the
         # navigator, whose fragment holds its values.

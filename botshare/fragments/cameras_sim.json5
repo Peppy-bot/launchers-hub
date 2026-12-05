@@ -1,8 +1,8 @@
 // botshare's platform's base camera, the Gemini 336L at the front of its
 // base, rendered by the simulation as an rgbd producer, color and depth
-// aligned because both come from one rendered camera. The relay pairs into the simulation's rgbd_cameras slot and
-// presents the rgbd_camera contract, and describes the camera through
-// camera_profile. The slot holds any
+// aligned because both come from one rendered camera. The relay pairs into
+// the simulation's rgbd_cameras slot and presents the rgbd_camera contract,
+// and describes the camera through camera_profile. The slot holds any
 // number of pairs: the simulation tells a pair's robot by its copy and its
 // camera by the relay's name in that copy, the instance id written here.
 //

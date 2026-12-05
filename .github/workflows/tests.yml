@@ -37,7 +37,7 @@ name: Tests
 # every combination, as does every push to main; a Markdown file outside
 # every launcher is the one exception, planning nothing.
 #
-# Two jobs do the work. `discover` enumerates the launchers and every
+# Three jobs do the work. `discover` enumerates the launchers and every
 # combination of their axes (printed to its log and the run summary), scopes
 # them to the diff, and plans: `peppy repo index --check` holds every
 # launcher's whole selection space to the structural checks a launch would
@@ -87,6 +87,23 @@ name: Tests
 # red run names every failing combination. Refused and skipped
 # combinations are validated by `discover` alone and named, with reasons, in
 # the run summary.
+#
+# `workflow-e2e` verifies `.workflow` bundle execution end to end through
+# `peppy node call workflow_director_inst` on `so101_simulation --with
+# mujoco,workflow_control`, running three deterministic paths (default
+# `versions=refuse`, `--set versions=warn` with attended `confirm`, and
+# mid-run `SIGINT` abort with `safe_state` and lease release) with no GPU, no
+# API keys, and no private repository secrets. `discover` schedules it
+# (`workflow_e2e=true`) on every push to main, on pull requests whose scope is
+# everything or whose diff touches a launcher or fragment composing
+# `mcp/fragments/workflow_control.json5`, and on multi-repo sets where peppy or
+# a sibling hub carries a non-default branch (`set_touches_sibling`). The job
+# runs on the `ci-8core` RunsOn class (which selects `peppy-ubuntu24` from the
+# org RunsOn config) with a 45-minute timeout and its own lazy-init sticky disk
+# (`sticky=workflow-e2e:80gb:lazy-init`, mounted at
+# `~/.cache/launchers-hub-workflow-e2e`) for apptainer, uv, and daemon caches;
+# as with `launch`, pushes to main populate and refresh that snapshot while
+# pull requests read it without writing back.
 #
 # The job also times each launch and join that stands a robot in a
 # simulation, under Waldo and MuJoCo (Isaac Sim needs a GPU the runner does

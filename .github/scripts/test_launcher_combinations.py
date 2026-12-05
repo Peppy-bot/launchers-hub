@@ -3998,10 +3998,132 @@ class ScopeTests(unittest.TestCase):
 
     def test_the_step_reports_whether_anything_is_planned(self):
         launchers = {"fleet": simulation_launcher("mujoco")}
-        self.assertEqual(self.scoped(["fleet.json5"], launchers), (combinations.ScopeKind.CHANGED, "any=true\n"))
-        self.assertEqual(self.scoped(["Readme.md"], launchers), (combinations.ScopeKind.NOTHING, "any=false\n"))
-        self.assertEqual(self.scoped(["fleet.json5", "LICENSE"], launchers),
-                         (combinations.ScopeKind.EVERYTHING, "any=true\n"))
+        self.assertEqual(
+            self.scoped(["fleet.json5"], launchers),
+            (combinations.ScopeKind.CHANGED, "any=true\nworkflow_e2e=false\n"),
+        )
+        self.assertEqual(
+            self.scoped(["Readme.md"], launchers),
+            (combinations.ScopeKind.NOTHING, "any=false\nworkflow_e2e=false\n"),
+        )
+        self.assertEqual(
+            self.scoped(["fleet.json5", "LICENSE"], launchers),
+            (combinations.ScopeKind.EVERYTHING, "any=true\nworkflow_e2e=true\n"),
+        )
+
+    def test_workflow_e2e_scope_and_sibling_set_detection(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            head = root / "head"
+            write_repository(head, {"other": simulation_launcher("mujoco")})
+            (head / "mcp" / "fragments").mkdir(parents=True)
+            (head / "mcp" / "fragments" / "workflow_control.json5").write_text(
+                json.dumps({"peppy_schema": "launcher_fragment/v1", "deployments": []})
+            )
+            wf_launcher = {
+                "peppy_schema": "launcher/v1",
+                "description": LAUNCHER_DESCRIPTION,
+                "components": [
+                    simulation_axis("mujoco"),
+                    {
+                        "name": "workflow_control",
+                        "cardinality": "zero_or_one",
+                        "options": {"workflow_control": "mcp/fragments/workflow_control.json5"},
+                    },
+                ],
+                "deployments": [{"simulation": "mujoco"}],
+            }
+            (head / "wf.json5").write_text(json.dumps(wf_launcher))
+            (head / "peppy_repository.json5").write_text(
+                json.dumps(
+                    {
+                        "launchers": {
+                            "other": {"path": "other.json5"},
+                            "wf": {"path": "wf.json5"},
+                        }
+                    }
+                )
+            )
+            wf_files = combinations.workflow_launcher_files(head)
+            self.assertIn("wf.json5", wf_files)
+            self.assertIn("mcp/fragments/workflow_control.json5", wf_files)
+            self.assertNotIn("other.json5", wf_files)
+
+            self.assertTrue(
+                combinations.workflow_e2e_needed(
+                    combinations.Scope(combinations.ScopeKind.CHANGED, "r", ("wf.json5",)),
+                    wf_files,
+                )
+            )
+            self.assertTrue(
+                combinations.workflow_e2e_needed(
+                    combinations.Scope(
+                        combinations.ScopeKind.CHANGED,
+                        "r",
+                        ("mcp/fragments/workflow_control.json5",),
+                    ),
+                    wf_files,
+                )
+            )
+            self.assertFalse(
+                combinations.workflow_e2e_needed(
+                    combinations.Scope(combinations.ScopeKind.CHANGED, "r", ("other.json5",)),
+                    wf_files,
+                )
+            )
+            self.assertFalse(
+                combinations.workflow_e2e_needed(
+                    combinations.Scope(combinations.ScopeKind.NOTHING, "r", ()),
+                    wf_files,
+                )
+            )
+            self.assertTrue(
+                combinations.workflow_e2e_needed(
+                    combinations.Scope(combinations.ScopeKind.EVERYTHING, "r", ()),
+                    wf_files,
+                )
+            )
+
+        self.assertFalse(combinations.set_touches_sibling(""))
+        self.assertFalse(
+            combinations.set_touches_sibling(
+                json.dumps(
+                    {
+                        "name": "feat/x",
+                        "peppy": {"ref": "dev"},
+                        "hubs": {
+                            "launchers-hub": {"ref": "checkout"},
+                            "nodes-hub": {"ref": "main"},
+                        },
+                    }
+                )
+            )
+        )
+        self.assertTrue(
+            combinations.set_touches_sibling(
+                json.dumps(
+                    {
+                        "name": "feat/x",
+                        "peppy": {"ref": "feat/x"},
+                        "hubs": {"launchers-hub": {"ref": "checkout"}},
+                    }
+                )
+            )
+        )
+        self.assertTrue(
+            combinations.set_touches_sibling(
+                json.dumps(
+                    {
+                        "name": "feat/x",
+                        "peppy": {"ref": "dev"},
+                        "hubs": {
+                            "launchers-hub": {"ref": "checkout"},
+                            "nodes-hub": {"ref": "feat/x"},
+                        },
+                    }
+                )
+            )
+        )
 
     def test_a_launcher_the_pull_request_deletes_is_still_a_launcher_file(self):
         kind, _ = self.scoped(

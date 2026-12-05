@@ -37,7 +37,7 @@ name: Tests
 # every combination, as does every push to main; a Markdown file outside
 # every launcher is the one exception, planning nothing.
 #
-# Two jobs do the work. `discover` enumerates the launchers and every
+# Three jobs do the work. `discover` enumerates the launchers and every
 # combination of their axes (printed to its log and the run summary), scopes
 # them to the diff, and plans: `peppy repo index --check` holds every
 # launcher's whole selection space to the structural checks a launch would
@@ -135,6 +135,25 @@ name: Tests
 # image when that image's fingerprint next changes: at the next peppy release,
 # or at the next change to the node's sources.
 #
+# `workflow-e2e` verifies `.workflow` bundle execution end to end through
+# `peppy node call workflow_director_inst` on `so101_simulation --with
+# mujoco,workflow_control`, running three deterministic paths (default
+# `versions=refuse`, `--set versions=warn` with attended `confirm`, and
+# mid-run `SIGINT` abort with `safe_state` and lease release) with no GPU, no
+# API keys, and no private repository secrets. `discover` schedules it
+# (`workflow_e2e=true`) on every push to main, on pull requests whose scope is
+# everything or whose diff touches a launcher or fragment composing
+# `mcp/fragments/workflow_control.json5`, and on multi-repo sets where peppy or
+# a sibling hub carries a non-default branch (`set_touches_sibling`). A pull
+# request that plans nothing (documentation alone) installs no peppy and has no
+# resolved set, so it skips `workflow-e2e` even inside such a set. The job runs
+# on the `ci-8core` RunsOn class (which selects `peppy-ubuntu24` from the org
+# RunsOn config) with a 45-minute timeout and its own lazy-init sticky disk
+# (`sticky=workflow-e2e:80gb:lazy-init`, mounted at
+# `~/.cache/launchers-hub-workflow-e2e`) for apptainer, uv, and daemon caches;
+# as with `launch`, pushes to main populate and refresh that snapshot while
+# pull requests read it without writing back.
+#
 # The last job, `test`, is the one status check the org ruleset requires on
 # main. It is green only when every other job of this workflow succeeded or
 # was skipped, so every check a pull request must pass is a job of this
@@ -219,6 +238,7 @@ jobs:
       contents: read
     outputs:
       launches: ${{ steps.plan.outputs.launches }}
+      workflow_e2e: ${{ steps.workflow_e2e.outputs.run }}
       commit: ${{ steps.checkout.outputs.commit }}
     steps:
       # The commit under test: the pull request's head, else the pushed
@@ -446,6 +466,29 @@ jobs:
           if-no-files-found: error
           retention-days: 30
           overwrite: true
+
+      # Run the workflow bundle end-to-end job on pushes to main, on pull
+      # requests that touch workflow launchers, workflow_control, CI scripts or
+      # workflows, and on multi-repo pull request sets where peppy or a sibling
+      # hub carries a branch of the same name. A pull request that plans
+      # nothing (documentation alone) installs no peppy and has no resolved
+      # set, so it skips this job even inside such a set.
+      - name: Decide whether the workflow bundle end-to-end job runs
+        id: workflow_e2e
+        env:
+          SCOPE_WORKFLOW_E2E: ${{ steps.scope.outputs.workflow_e2e }}
+          RESOLVED_SET: ${{ steps.peppy.outputs.set }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import os, sys
+          sys.path.insert(0, ".github/scripts")
+          import launcher_combinations as lc
+          needed = os.environ.get("SCOPE_WORKFLOW_E2E") == "true" or lc.set_touches_sibling(
+              os.environ.get("RESOLVED_SET", "")
+          )
+          print(f"run={'true' if needed else 'false'}")
+          PY
 
   launch:
     name: Launch the planned combinations
@@ -775,6 +818,121 @@ jobs:
         if: failure()
         run: tail -n 300 "$RUNNER_TEMP/peppy-serve.log" || true
 
+  # End-to-end verification of `.workflow` bundle execution through
+  # `peppy node call workflow_director_inst` on `so101_simulation --with
+  # mujoco,workflow_control`. Uses zero GPU, zero API keys, and zero private
+  # repository secrets so it runs cleanly on pushes, pull requests, and forks.
+  workflow-e2e:
+    name: Verify workflow bundle end-to-end flow
+    needs: discover
+    if: needs.discover.outputs.workflow_e2e == 'true'
+    runs-on: runs-on=${{ github.run_id }}/runner=ci-8core/volume=50gb:gp3:500mbs:6000iops/sticky=workflow-e2e:80gb:lazy-init${{ fromJSON(github.run_attempt) >= 3 && '/spot=false' || '' }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ needs.discover.outputs.commit }}
+          persist-credentials: false
+
+      - uses: runs-on/action@v2.5.0
+        with:
+          sticky_cache: custom,path=~/.cache/launchers-hub-workflow-e2e
+
+      - uses: Peppy-bot/peppy/.github/actions/sticky-disk-report@dev
+
+      - name: Name the caches this run reuses
+        run: |
+          echo "CI_CACHE_DIR=$HOME/.cache/launchers-hub-workflow-e2e" >> "$GITHUB_ENV"
+          echo "APPTAINER_CACHEDIR=$HOME/.cache/launchers-hub-workflow-e2e/apptainer-cache" >> "$GITHUB_ENV"
+
+      - name: Authenticate the base image pulls against Docker Hub
+        env:
+          DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
+          DOCKER_TOKEN: ${{ secrets.DOCKER_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -n "${DOCKER_USERNAME:-}" ] && [ -n "${DOCKER_TOKEN:-}" ]; then
+            {
+              echo "APPTAINER_DOCKER_USERNAME=$DOCKER_USERNAME"
+              echo "APPTAINER_DOCKER_PASSWORD=$DOCKER_TOKEN"
+            } >> "$GITHUB_ENV"
+            echo "Base image pulls authenticate as $DOCKER_USERNAME."
+          else
+            echo "No Docker Hub credentials in scope; pulls stay anonymous and count against this runner's address."
+          fi
+
+      - name: Install peppy and register the public hub repositories
+        uses: Peppy-bot/peppy/.github/actions/hub-ci-peppy@dev
+
+      - name: Ready the bundled apptainer for unprivileged use
+        run: |
+          set -euo pipefail
+          peppy container setup < /dev/null
+
+          user=$(id -un)
+          for kind in subuid subgid; do
+            if ! grep -qs "^$user:" "/etc/$kind"; then
+              start=$(awk -F: 'BEGIN { m = 100000 } { e = $2 + $3; if (e > m) m = e } END { print m }' \
+                "/etc/$kind" 2>/dev/null || echo 100000)
+              sudo usermod "--add-${kind}s" "$start-$((start + 65535))" "$user"
+            fi
+          done
+
+      - name: Put uv and cargo on the PATH of the daemon's host-side build commands
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
+          for tool in uv cargo; do
+            if ! command -v "$tool" > /dev/null; then
+              echo "::error::the runner image has no $tool, which the daemon's host-side build commands run"
+              exit 1
+            fi
+          done
+          echo "$(uv --version), $(cargo --version)"
+          {
+            echo "$HOME/.local/bin"
+            echo "$HOME/.cargo/bin"
+          } >> "$GITHUB_PATH"
+          mkdir -p "$CI_CACHE_DIR/uv/cache" "$CI_CACHE_DIR/uv/python"
+          {
+            echo "UV_CACHE_DIR=$CI_CACHE_DIR/uv/cache"
+            echo "UV_PYTHON_INSTALL_DIR=$CI_CACHE_DIR/uv/python"
+          } >> "$GITHUB_ENV"
+
+      - name: Start an isolated peppy daemon
+        run: |
+          set -euo pipefail
+          mkdir -p "$PEPPY_HOME/cache" "$CI_CACHE_DIR/built_nodes" "$CI_CACHE_DIR/container_build"
+          ln -s "$CI_CACHE_DIR/built_nodes" "$PEPPY_HOME/built_nodes"
+          ln -s "$CI_CACHE_DIR/container_build" "$PEPPY_HOME/cache/container_build"
+          PEPPY_MESSAGING_PORT=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+          echo "PEPPY_MESSAGING_PORT=$PEPPY_MESSAGING_PORT" >> "$GITHUB_ENV"
+          export PEPPY_MESSAGING_PORT
+
+          nohup peppy service serve --core-node-name "ci-workflow-e2e-$GITHUB_RUN_ID" \
+            > "$RUNNER_TEMP/peppy-serve.log" 2>&1 &
+          for _ in $(seq 1 30); do
+            if [ -f "$PEPPY_HOME/daemon_state.json5" ]; then exit 0; fi
+            sleep 1
+          done
+          echo "daemon did not come up; serve log:" >&2
+          cat "$RUNNER_TEMP/peppy-serve.log" >&2
+          exit 1
+
+      - name: Fill the caches the stack resolves against
+        run: peppy repo refresh --strict
+
+      - name: Run workflow bundle end-to-end verification
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/workflow_bundle_e2e.py
+
+      - name: Show the end of the daemon's log
+        if: failure()
+        run: tail -n 300 "$RUNNER_TEMP/peppy-serve.log" || true
+
   # The lockfile, .github/workflows/actions.lock, holds the commit of each
   # action that the workflows of this repository use, and GitHub Actions runs
   # that commit only. This job fails when the lockfile does not agree with
@@ -815,7 +973,7 @@ jobs:
   # when every job above succeeded or was skipped, so a red job blocks the
   # merge whichever job it ran in.
   test:
-    needs: [wait-for-peppy, discover, launch, lockfile]
+    needs: [wait-for-peppy, discover, launch, workflow-e2e, lockfile]
     # Runs whatever happened above: on the default condition a failed or
     # cancelled job would leave this check unreported instead of red.
     if: always()

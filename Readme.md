@@ -475,3 +475,5 @@ Waldo release with the same four pairing slots and the `headsets` slot its
 `robot_control:v1`, with refreshed repository entries for the scene
 commander and Isaac viewer.
 Refresh repository caches after upgrading. Rebuild application nodes with the matching SDK.
+
+<!-- A comment of the demonstration of FRAMEWORK-367: a change of metadata alone. -->

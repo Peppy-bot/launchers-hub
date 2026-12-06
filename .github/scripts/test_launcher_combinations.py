@@ -5,7 +5,9 @@ import io
 import json
 from pathlib import Path
 import posixpath
+import os
 import re
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -3973,6 +3975,45 @@ class ScopeTests(unittest.TestCase):
     def test_documentation_alone_covers_nothing(self):
         self.assertIs(self.kind(["Readme.md", "openarm/README.MD"]), combinations.ScopeKind.NOTHING)
 
+    def test_metadata_alone_covers_nothing(self):
+        scope = combinations.classify_scope(
+            [
+                ".github/CODEOWNERS",
+                ".github/workflows/open-code-review.yml",
+                ".github/workflows/pr-title.yml",
+                ".opencodereview/rule.json",
+                ".claude/settings.json",
+                "LICENSE",
+                "AGENTS.md",
+            ],
+            self.LAUNCHER_FILES,
+        )
+        self.assertIs(scope.kind, combinations.ScopeKind.NOTHING)
+        self.assertIn("metadata", scope.reason)
+
+    def test_metadata_beside_a_launcher_file_covers_what_the_file_changes(self):
+        scope = combinations.classify_scope([".github/CODEOWNERS", "fleet.json5"], self.LAUNCHER_FILES)
+        self.assertIs(scope.kind, combinations.ScopeKind.CHANGED)
+        self.assertEqual(scope.changed, ("fleet.json5",))
+
+    def test_the_test_harness_covers_everything(self):
+        for path in (
+            ".github/workflows/tests.yml",
+            ".github/workflows/actions.lock",
+            ".github/scripts/launcher_combinations.py",
+            ".github/actions/setup/action.yml",
+            ".github/unlaunchable-nodes.json5",
+        ):
+            with self.subTest(path=path):
+                scope = combinations.classify_scope([".github/CODEOWNERS", path], self.LAUNCHER_FILES)
+                self.assertIs(scope.kind, combinations.ScopeKind.EVERYTHING)
+                self.assertIn(f"`{path}` is outside every launcher", scope.reason)
+
+    def test_an_unknown_file_outside_every_launcher_covers_everything(self):
+        for path in ("peppy_repository.json5", ".gitignore", "openarm/fragments/old.json5"):
+            with self.subTest(path=path):
+                self.assertIs(self.kind(["Readme.md", path]), combinations.ScopeKind.EVERYTHING)
+
     def test_a_file_outside_every_launcher_covers_everything_and_is_named(self):
         scope = combinations.classify_scope(
             ["fleet.json5", ".github/workflows/tests.yml"], self.LAUNCHER_FILES)
@@ -3987,12 +4028,11 @@ class ScopeTests(unittest.TestCase):
             write_repository(root / "head", launchers)
             if base_launchers is not None:
                 write_repository(root / "base", base_launchers)
-            (root / "changed.txt").write_text("".join(f"{file}\n" for file in changed))
             output = root / "output.txt"
             with patch.dict(combinations.os.environ, {"GITHUB_OUTPUT": str(output)}), \
                     contextlib.redirect_stdout(io.StringIO()):
                 combinations.command_scope(
-                    root / "head", root / "changed.txt",
+                    root / "head", changed,
                     root / "base" if base_launchers is not None else None, root / "scope.json")
             return combinations.read_scope(root / "scope.json").kind, output.read_text()
 
@@ -4007,8 +4047,12 @@ class ScopeTests(unittest.TestCase):
             (combinations.ScopeKind.NOTHING, "any=false\nworkflow_e2e=false\n"),
         )
         self.assertEqual(
-            self.scoped(["fleet.json5", "LICENSE"], launchers),
+            self.scoped(["fleet.json5", ".gitignore"], launchers),
             (combinations.ScopeKind.EVERYTHING, "any=true\nworkflow_e2e=true\n"),
+        )
+        self.assertEqual(
+            self.scoped([".github/CODEOWNERS", "LICENSE"], launchers),
+            (combinations.ScopeKind.NOTHING, "any=false\nworkflow_e2e=false\n"),
         )
 
     def test_workflow_e2e_scope_and_sibling_set_detection(self):
@@ -4209,6 +4253,84 @@ class ScopeTests(unittest.TestCase):
 
 
 JOINED_INSTANCES = ["bravo_backbone_inst", "bravo_commander_inst"]
+
+
+def git(*arguments, cwd):
+    """Run git in `cwd` with no configuration of the host, so a signing key
+    or a hook of the machine that runs the tests changes nothing."""
+    environment = {
+        **os.environ,
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_AUTHOR_NAME": "CI",
+        "GIT_AUTHOR_EMAIL": "ci@example.invalid",
+        "GIT_COMMITTER_NAME": "CI",
+        "GIT_COMMITTER_EMAIL": "ci@example.invalid",
+    }
+    return subprocess.run(
+        ["git", *arguments], cwd=cwd, env=environment, check=True,
+        capture_output=True, text=True,
+    ).stdout.strip()
+
+
+class PullRequestTests(unittest.TestCase):
+    """The diff of a pull request and its base tree, in a repository of its
+    own."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name) / "repository"
+        self.base_root = Path(directory.name) / "base"
+        self.root.mkdir()
+        git("init", "--quiet", "--initial-branch=main", cwd=self.root)
+        self.write("fleet.json5", "{}\n" * 20)
+        self.write("openarm/fragments/mujoco.json5", "{}\n")
+        self.base = self.commit("base")
+
+    def write(self, relative, content):
+        path = self.root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content)
+
+    def commit(self, message):
+        git("add", "--all", cwd=self.root)
+        git("commit", "--quiet", "--allow-empty", "--message", message, cwd=self.root)
+        return git("rev-parse", "HEAD", cwd=self.root)
+
+    def read(self, base_sha):
+        with contextlib.chdir(self.root):
+            return combinations.read_pull_request(base_sha, self.base_root)
+
+    def test_a_change_names_its_files_and_extracts_the_base_tree(self):
+        self.write("fleet.json5", "{ changed: true }\n")
+        self.commit("edit")
+        self.assertEqual(self.read(self.base), ["fleet.json5"])
+        self.assertEqual((self.base_root / "fleet.json5").read_text(), "{}\n" * 20)
+        self.assertTrue((self.base_root / "openarm/fragments/mujoco.json5").is_file())
+
+    def test_a_moved_file_counts_at_its_old_and_its_new_path(self):
+        git("mv", "fleet.json5", "fleet_moved.json5", cwd=self.root)
+        self.commit("move")
+        self.assertEqual(sorted(self.read(self.base)), ["fleet.json5", "fleet_moved.json5"])
+
+    def test_a_deleted_file_counts_at_its_path(self):
+        git("rm", "--quiet", "openarm/fragments/mujoco.json5", cwd=self.root)
+        self.commit("delete")
+        self.assertEqual(self.read(self.base), ["openarm/fragments/mujoco.json5"])
+
+    def test_an_empty_diff_names_no_file(self):
+        self.commit("nothing")
+        self.assertEqual(self.read(self.base), [])
+
+    def test_no_base_is_no_pull_request(self):
+        self.assertIsNone(self.read(""))
+        self.assertFalse(self.base_root.exists())
+
+    def test_a_base_that_cannot_be_read_covers_everything(self):
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            self.assertIsNone(self.read("0" * 40))
+        self.assertIn("::warning::could not read the pull request's base", printed.getvalue())
 
 
 class LaunchVariableTests(unittest.TestCase):

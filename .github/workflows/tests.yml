@@ -142,9 +142,12 @@ name: Tests
 #
 # `workflow-e2e` verifies `.workflow` bundle execution end to end through
 # `peppy node call workflow_director_inst` on `so101_simulation --with
-# mujoco,workflow_control`, running three deterministic paths (default
-# `versions=refuse`, `--set versions=warn` with attended `confirm`, and
-# mid-run `SIGINT` abort with `safe_state` and lease release) with no GPU, no
+# mujoco,workflow_control`, running five deterministic paths (default
+# `versions=refuse`, `--set versions=warn` with attended `confirm`, mid-run
+# `SIGINT` abort with `safe_state` and lease release, `--set start_stage` with
+# the reset of the robot by `postures:v1.move_to_ready`, and `suspend` with
+# `jump_to_stage` back to an earlier stage and forward over a stage; the last
+# two also check the journal of the run and its `replay`) with no GPU, no
 # API keys, and no private repository secrets. `discover` schedules it
 # (`workflow_e2e=true`) on every push to main, on pull requests whose scope is
 # everything or whose diff touches a launcher or fragment composing

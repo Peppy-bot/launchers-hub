@@ -500,9 +500,11 @@ jobs:
           overwrite: true
 
       # Run the workflow bundle end-to-end job on pushes to main, on pull
-      # requests that touch workflow launchers, workflow_control, CI scripts or
-      # workflows, and on multi-repo pull request sets where peppy or a sibling
-      # hub carries a branch of the same name.
+      # requests that touch workflow launchers, workflow_control, the CI scripts
+      # or this workflow, and on multi-repo pull request sets where peppy or a
+      # sibling hub carries a branch of the same name. A pull request that
+      # changes metadata alone (the other workflows among it) runs no
+      # `discover`, so it skips this job even inside such a set.
       - name: Decide whether the workflow bundle end-to-end job runs
         id: workflow_e2e
         env:

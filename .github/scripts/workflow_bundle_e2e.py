@@ -787,14 +787,12 @@ class SuspendAtStep:
         self.run_id = run_id
 
 
-def follow_to_suspension(args: list[str], context: str) -> tuple[str, CallOutput]:
-    """Run a goal that reaches the step of the `hold` stage, suspend the run there,
-    and return the run id and the output of the goal.
+def follow_to_suspension(args: list[str], suspender: SuspendAtStep, context: str) -> CallOutput:
+    """Run a goal whose run `suspender` suspends, and return the output of the goal.
 
     The goal fails with `run_suspended` after `run_suspends`, and the lease of
     the robot stays with the run, open for a take-over.
     """
-    suspender = SuspendAtStep(step_name(STAGE_HOLD))
     output = run_streaming_action(args, on_feedback=suspender, expected_code=EXIT_FAILED)
     if not suspender.run_id:
         raise VerificationError(
@@ -812,7 +810,26 @@ def follow_to_suspension(args: list[str], context: str) -> tuple[str, CallOutput
     if not any(event.get("event") == "run_suspends" for event in output.feedback):
         raise VerificationError(f"{context}: no run_suspends event: {output.feedback!r}")
     assert_lease_held(ROBOT_NAME, suspender.run_id, open_for_take_over=True)
-    return suspender.run_id, output
+    return output
+
+
+def abort_quietly(run_id: str) -> None:
+    """Ask the director to abort `run_id`, best effort, after a check failed.
+
+    A suspended run keeps the lease of its robot, so a stack that a later
+    `--skip-launch` run reuses would refuse each new run. The abort of a run
+    that has ended completes at once.
+    """
+    print(f"[e2e] Aborting {run_id} after the failure", flush=True)
+    try:
+        proc = run_peppy(
+            ["node", "call", DIRECTOR_INSTANCE, "abort", "--set", f"run={run_id}"],
+            expected_code=None,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        print(f"[e2e] The abort of {run_id} did not run: {exc}", flush=True)
+        return
+    print(f"[e2e] The abort of {run_id} exited {proc.returncode}", flush=True)
 
 
 def read_journal(run_id: str) -> list[dict[str, Any]]:
@@ -1054,6 +1071,17 @@ def verify_sigint_abort(bundle_path: Path) -> str:
     return run_id
 
 
+# The stage events of path 4, which starts at `between`.
+START_STAGE_EVENTS = [
+    ("stage_skipped", STAGE_PREPARE, ""),
+    ("stage_skipped", STAGE_HOLD, ""),
+    ("stage_starts", STAGE_BETWEEN, ""),
+    ("stage_ends", STAGE_BETWEEN, ""),
+    ("stage_starts", STAGE_FINISH, ""),
+    ("stage_ends", STAGE_FINISH, ""),
+]
+
+
 def verify_start_stage(bundle_path: Path) -> str:
     """Path 4: `--set start_stage=between` resets the robot, skips the earlier stages, and completes."""
     print(f"[e2e] Path 4: start_stage={STAGE_BETWEEN} with {bundle_path.name}", flush=True)
@@ -1068,15 +1096,7 @@ def verify_start_stage(bundle_path: Path) -> str:
         raise VerificationError(
             f"expected start_stage {STAGE_BETWEEN!r} in the settings of run_starts, got {settings!r}"
         )
-    expected_stage_events = [
-        ("stage_skipped", STAGE_PREPARE, ""),
-        ("stage_skipped", STAGE_HOLD, ""),
-        ("stage_starts", STAGE_BETWEEN, ""),
-        ("stage_ends", STAGE_BETWEEN, ""),
-        ("stage_starts", STAGE_FINISH, ""),
-        ("stage_ends", STAGE_FINISH, ""),
-    ]
-    assert_stage_events(output.feedback, expected_stage_events, "start_stage run")
+    assert_stage_events(output.feedback, START_STAGE_EVENTS, "start_stage run")
     assert_steps_started(
         output.feedback,
         ran=[STAGE_BETWEEN, STAGE_FINISH],
@@ -1088,7 +1108,7 @@ def verify_start_stage(bundle_path: Path) -> str:
 
     verify_journal(
         run_id,
-        expected_stage_events=expected_stage_events,
+        expected_stage_events=START_STAGE_EVENTS,
         expected_commands=[],
         expected_resets=1,
     )
@@ -1104,35 +1124,66 @@ def verify_start_stage(bundle_path: Path) -> str:
     return run_id
 
 
+# The stage events of path 5: up to the first suspension, of the jump back to
+# `prepare` up to the second suspension, and of the jump forward to `finish`.
+TO_FIRST_SUSPENSION = [
+    ("stage_starts", STAGE_PREPARE, ""),
+    ("stage_ends", STAGE_PREPARE, ""),
+    ("stage_starts", STAGE_HOLD, ""),
+]
+BACK_TO_PREPARE = [
+    ("stage_ends", STAGE_HOLD, FAILURE_RUN_SUSPENDED),
+    ("stage_starts", STAGE_PREPARE, ""),
+    ("stage_ends", STAGE_PREPARE, ""),
+    ("stage_starts", STAGE_HOLD, ""),
+]
+FORWARD_TO_FINISH = [
+    ("stage_ends", STAGE_HOLD, FAILURE_RUN_SUSPENDED),
+    ("stage_skipped", STAGE_BETWEEN, ""),
+    ("stage_starts", STAGE_FINISH, ""),
+    ("stage_ends", STAGE_FINISH, ""),
+]
+
+
 def verify_suspend_and_jumps(bundle_path: Path) -> str:
     """Path 5: suspend in `hold`, jump back to `prepare`, suspend in `hold` again,
-    then jump forward over `between` to `finish`, and verify the run completes."""
+    then jump forward over `between` to `finish`, and verify the run completes.
+
+    A failure once the run is known aborts the run, so it does not stay
+    suspended with the lease of the robot.
+    """
     print(f"[e2e] Path 5: suspend and jump_to_stage with {bundle_path.name}", flush=True)
-    to_first_suspension = [
-        ("stage_starts", STAGE_PREPARE, ""),
-        ("stage_ends", STAGE_PREPARE, ""),
-        ("stage_starts", STAGE_HOLD, ""),
-    ]
-    back_to_prepare = [
-        ("stage_ends", STAGE_HOLD, FAILURE_RUN_SUSPENDED),
-        ("stage_starts", STAGE_PREPARE, ""),
-        ("stage_ends", STAGE_PREPARE, ""),
-        ("stage_starts", STAGE_HOLD, ""),
-    ]
-    forward_to_finish = [
-        ("stage_ends", STAGE_HOLD, FAILURE_RUN_SUSPENDED),
-        ("stage_skipped", STAGE_BETWEEN, ""),
-        ("stage_starts", STAGE_FINISH, ""),
-        ("stage_ends", STAGE_FINISH, ""),
-    ]
+    first = SuspendAtStep(step_name(STAGE_HOLD))
+    try:
+        started = follow_to_suspension(run_args(bundle_path, "versions=warn"), first, "run")
+        decisions = verify_jumps_of_suspended_run(first.run_id, started)
+    except Exception:
+        if first.run_id:
+            abort_quietly(first.run_id)
+        raise
 
-    run_id, started = follow_to_suspension(run_args(bundle_path, "versions=warn"), "run")
-    assert_stage_events(started.feedback, to_first_suspension, f"run {run_id} to its suspension")
+    run_id = first.run_id
+    assert_lease_released(ROBOT_NAME)
+    print(
+        f"[e2e] Path 5 passed: run {run_id} suspended twice, jumped back to "
+        f"{STAGE_PREPARE} and forward to {STAGE_FINISH}, reset {ROBOT_NAME} at each "
+        f"jump, completed, replayed the same ({decisions} decisions), and released "
+        f"{ROBOT_NAME}",
+        flush=True,
+    )
+    return run_id
 
-    jumped_run, back = follow_to_suspension(jump_args(run_id, STAGE_PREPARE), "jump back")
-    if jumped_run != run_id:
-        raise VerificationError(f"the jump back of {run_id} gave the events of {jumped_run}")
-    assert_stage_events(back.feedback, back_to_prepare, f"jump of {run_id} back to {STAGE_PREPARE}")
+
+def verify_jumps_of_suspended_run(run_id: str, started: CallOutput) -> int:
+    """Verify path 5 from the first suspension of `run_id` on, and return how many
+    decisions its replay compared."""
+    assert_stage_events(started.feedback, TO_FIRST_SUSPENSION, f"run {run_id} to its suspension")
+
+    again = SuspendAtStep(step_name(STAGE_HOLD))
+    back = follow_to_suspension(jump_args(run_id, STAGE_PREPARE), again, "jump back")
+    if again.run_id != run_id:
+        raise VerificationError(f"the jump back of {run_id} gave the events of {again.run_id}")
+    assert_stage_events(back.feedback, BACK_TO_PREPARE, f"jump of {run_id} back to {STAGE_PREPARE}")
 
     forward = run_streaming_action(
         jump_args(run_id, STAGE_FINISH),
@@ -1140,7 +1191,7 @@ def verify_suspend_and_jumps(bundle_path: Path) -> str:
         expected_code=EXIT_COMPLETED,
     )
     assert_stage_events(
-        forward.feedback, forward_to_finish, f"jump of {run_id} forward to {STAGE_FINISH}"
+        forward.feedback, FORWARD_TO_FINISH, f"jump of {run_id} forward to {STAGE_FINISH}"
     )
     assert_steps_started(
         forward.feedback,
@@ -1155,7 +1206,7 @@ def verify_suspend_and_jumps(bundle_path: Path) -> str:
 
     verify_journal(
         run_id,
-        expected_stage_events=to_first_suspension + back_to_prepare + forward_to_finish,
+        expected_stage_events=TO_FIRST_SUSPENSION + BACK_TO_PREPARE + FORWARD_TO_FINISH,
         expected_commands=[
             "suspend",
             f"jump_to_stage {STAGE_PREPARE}",
@@ -1164,17 +1215,7 @@ def verify_suspend_and_jumps(bundle_path: Path) -> str:
         ],
         expected_resets=2,
     )
-    decisions = verify_replay(run_id)
-
-    assert_lease_released(ROBOT_NAME)
-    print(
-        f"[e2e] Path 5 passed: run {run_id} suspended twice, jumped back to "
-        f"{STAGE_PREPARE} and forward to {STAGE_FINISH}, reset {ROBOT_NAME} at each "
-        f"jump, completed, replayed the same ({decisions} decisions), and released "
-        f"{ROBOT_NAME}",
-        flush=True,
-    )
-    return run_id
+    return verify_replay(run_id)
 
 
 def append_summary(lines: list[str]) -> None:

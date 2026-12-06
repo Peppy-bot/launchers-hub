@@ -510,32 +510,12 @@ SUSPENDED_OUTCOME = {
     "message": "the run is suspended",
 }
 
-START_STAGE_EVENTS = [
-    ("stage_skipped", e2e.STAGE_PREPARE, ""),
-    ("stage_skipped", e2e.STAGE_HOLD, ""),
-    ("stage_starts", e2e.STAGE_BETWEEN, ""),
-    ("stage_ends", e2e.STAGE_BETWEEN, ""),
-    ("stage_starts", e2e.STAGE_FINISH, ""),
-    ("stage_ends", e2e.STAGE_FINISH, ""),
-]
+START_STAGE_EVENTS = e2e.START_STAGE_EVENTS
+TO_FIRST_SUSPENSION = e2e.TO_FIRST_SUSPENSION
+BACK_TO_PREPARE = e2e.BACK_TO_PREPARE
+FORWARD_TO_FINISH = e2e.FORWARD_TO_FINISH
+ABORT_R5 = ["peppy", "node", "call", "workflow_director_inst", "abort", "--set", "run=r5"]
 
-TO_FIRST_SUSPENSION = [
-    ("stage_starts", e2e.STAGE_PREPARE, ""),
-    ("stage_ends", e2e.STAGE_PREPARE, ""),
-    ("stage_starts", e2e.STAGE_HOLD, ""),
-]
-BACK_TO_PREPARE = [
-    ("stage_ends", e2e.STAGE_HOLD, "run_suspended"),
-    ("stage_starts", e2e.STAGE_PREPARE, ""),
-    ("stage_ends", e2e.STAGE_PREPARE, ""),
-    ("stage_starts", e2e.STAGE_HOLD, ""),
-]
-FORWARD_TO_FINISH = [
-    ("stage_ends", e2e.STAGE_HOLD, "run_suspended"),
-    ("stage_skipped", e2e.STAGE_BETWEEN, ""),
-    ("stage_starts", e2e.STAGE_FINISH, ""),
-    ("stage_ends", e2e.STAGE_FINISH, ""),
-]
 JUMP_COMMANDS = [
     "suspend",
     f"jump_to_stage {e2e.STAGE_PREPARE}",
@@ -634,7 +614,8 @@ class FakeDirector:
     """Answers the `peppy` commands a path runs besides its streaming goal.
 
     `lease` is the lease of `alpha` for the run: `None` with no lease, else whether it
-    is open for a take-over. A `suspend` opens it, as a suspension of the run does.
+    is open for a take-over. A `suspend` opens it, as a suspension of the run does, and
+    an `abort` releases it.
     """
 
     def __init__(self, run_id: str, *, journal: str = "", replay: dict | None = None) -> None:
@@ -643,6 +624,7 @@ class FakeDirector:
         self.replay = replay or {"same": True, "decisions": 17, "difference": ""}
         self.lease: bool | None = None
         self.suspend_calls: list[list[str]] = []
+        self.abort_calls: list[list[str]] = []
 
     def run(self, cmd: list[str], **_kwargs) -> subprocess.CompletedProcess[str]:
         if cmd[:3] == ["peppy", "fleet", "list"]:
@@ -674,6 +656,10 @@ class FakeDirector:
             self.suspend_calls.append(cmd)
             self.lease = True
             return service_proc({})
+        if member == "abort":
+            self.abort_calls.append(cmd)
+            self.lease = None
+            return completed_proc(json.dumps({"outcome": "cancelled", "reason": "aborted"}), 5)
         raise AssertionError(f"unexpected command: {cmd}")
 
 
@@ -916,11 +902,16 @@ class StartStageAndJumpPathTests(unittest.TestCase):
             director.lease = None if "stage=finish" in cmd else False
             return procs.pop(0)
 
-        with (
-            patch.object(e2e.subprocess, "Popen", side_effect=popen),
-            patch.object(e2e.subprocess, "run", side_effect=director.run),
-        ):
-            run_id = e2e.verify_suspend_and_jumps(Path("/tmp/stages.workflow"))
+        try:
+            with (
+                patch.object(e2e.subprocess, "Popen", side_effect=popen),
+                patch.object(e2e.subprocess, "run", side_effect=director.run),
+            ):
+                run_id = e2e.verify_suspend_and_jumps(Path("/tmp/stages.workflow"))
+        finally:
+            # A path that fails early leaves the goals after it unread.
+            for proc in procs:
+                proc.stdout.close()
         return run_id, popen_cmds
 
     def test_path5_suspends_jumps_back_and_forward_and_completes(self) -> None:
@@ -936,6 +927,7 @@ class StartStageAndJumpPathTests(unittest.TestCase):
             director.suspend_calls,
             [["peppy", "node", "call", "workflow_director_inst", "suspend", "--set", "run=r5"]] * 2,
         )
+        self.assertEqual(director.abort_calls, [])
 
     def test_path5_rejects_a_jump_forward_that_runs_the_skipped_stage(self) -> None:
         director = FakeDirector("r5", journal=jump_journal().text())
@@ -954,6 +946,7 @@ class StartStageAndJumpPathTests(unittest.TestCase):
         )
         with self.assertRaisesRegex(e2e.VerificationError, "forward to finish"):
             self.run_jump_path(director, procs)
+        self.assertEqual(director.abort_calls, [ABORT_R5])
 
     def test_path5_rejects_a_replay_that_differs(self) -> None:
         director = FakeDirector(
@@ -963,6 +956,39 @@ class StartStageAndJumpPathTests(unittest.TestCase):
         )
         with self.assertRaisesRegex(e2e.VerificationError, "replay of r5 differs"):
             self.run_jump_path(director, self.jump_procs())
+        self.assertEqual(director.abort_calls, [ABORT_R5])
+
+    def test_path5_aborts_the_run_when_the_jump_back_fails(self) -> None:
+        director = FakeDirector("r5", journal=jump_journal().text())
+        procs = self.jump_procs()
+        procs[1].stdout.close()
+        procs[1] = FakeStreamingProcess(
+            lines_before_signal=[
+                feedback_line("r5", "run_suspends", failure_kind="run_suspended"),
+                SUSPENDED_OUTCOME,
+            ],
+            returncode=e2e.EXIT_FAILED,
+        )
+        with self.assertRaisesRegex(e2e.VerificationError, "jump back: the run never reached"):
+            self.run_jump_path(director, procs)
+        self.assertEqual(director.abort_calls, [ABORT_R5])
+        self.assertEqual(len(director.suspend_calls), 1)
+
+    def test_path5_aborts_nothing_before_the_run_reaches_the_hold_step(self) -> None:
+        director = FakeDirector("r5")
+        ended = FakeStreamingProcess(
+            lines_before_signal=[feedback_line("r5", "run_ends"), completed_outcome("r5")],
+            returncode=e2e.EXIT_COMPLETED,
+        )
+        with self.assertRaisesRegex(e2e.VerificationError, "exited 0"):
+            self.run_jump_path(director, [ended])
+        self.assertEqual(director.abort_calls, [])
+
+    def test_abort_quietly_survives_a_timeout_of_the_abort(self) -> None:
+        timeout = subprocess.TimeoutExpired(cmd=["peppy"], timeout=e2e.CALL_TIMEOUT_S)
+        with patch.object(e2e.subprocess, "run", side_effect=timeout) as run:
+            e2e.abort_quietly("r5")
+        self.assertEqual(run.call_args.args[0], ABORT_R5)
 
     def test_suspension_needs_the_hold_step_run_suspended_and_an_open_lease(self) -> None:
         hold_starts = feedback_line("r5", "step_starts", e2e.step_name(e2e.STAGE_HOLD))
@@ -993,7 +1019,9 @@ class StartStageAndJumpPathTests(unittest.TestCase):
                 patch.object(e2e.subprocess, "run", side_effect=run),
             ):
                 with self.assertRaisesRegex(e2e.VerificationError, message, msg=message):
-                    e2e.follow_to_suspension(["node", "call"], "run")
+                    e2e.follow_to_suspension(
+                        ["node", "call"], e2e.SuspendAtStep(e2e.step_name(e2e.STAGE_HOLD)), "run"
+                    )
 
 
 class RunE2ETests(unittest.TestCase):

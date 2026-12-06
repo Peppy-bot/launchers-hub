@@ -361,9 +361,17 @@
     // server takes it among the tree's publishers.
     { target: "transforms_inst", when: { mapper: "room_mapper" },
       add_links: { transforms: ["mapper_inst"] } },
-    // Isaac steps its physics slower than the others.
-    { target: "backbone_inst", when: { simulation: "isaac_sim" },
+    // Isaac without the camera rig steps its physics at 60 Hz in real time:
+    // standing, its states come 16.7 ms apart (the median) at a simulation
+    // rate of 1.0, so a limb goes stale after four periods, 67 ms.
+    { target: "backbone_inst", when: { simulation: "isaac_sim", camera_rig: "none" },
       set_arguments: { follower_state_rate_hz: 60 } },
+    // Isaac renders the camera rig on every loop of its physics: standing,
+    // it steps at 0.12 of real time on an RTX 5090 Laptop GPU and its states
+    // come at most 214 ms apart. At 8 a limb goes stale after four periods,
+    // 500 ms, the most the backbone takes.
+    { target: "backbone_inst", when: { simulation: "isaac_sim", camera_rig: "cameras_sim" },
+      set_arguments: { follower_state_rate_hz: 8 } },
     // Isaac's 60 Hz wheel states: 6 of them span the odometry's 0.1 s.
     { target: "backbone_inst", when: { simulation: "isaac_sim" },
       set_arguments: { velocity_rolling_window_size: 6 } },

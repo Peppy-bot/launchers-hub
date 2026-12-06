@@ -1909,7 +1909,9 @@ class CombinationsTests(unittest.TestCase):
         # and the base's own, of which the arms and the base share two at one
         # value. The backbone takes the base's wheels and outline from the
         # URDF of the model it asks the initializer for, so the base's
-        # arguments copy neither. Its engine adjustments are openarm_sim's
+        # arguments copy neither. Its engine adjustments are openarm_sim's,
+        # less Isaac Sim's follower rate, which the platform's camera rig
+        # also sets (test_isaac_slows_the_simulated_backbones_state_rate's),
         # and the base's odometry window under Isaac Sim,
         # test_the_bases_odometry_window_spans_a_tenth_of_a_second_in_every_simulation's.
         backbone = instance_of(platform, "backbone_inst")
@@ -1925,7 +1927,10 @@ class CombinationsTests(unittest.TestCase):
         self.assertEqual({key: backbone["arguments"][key] for key in arm_arguments}, arm_arguments)
         def under_an_engine(document):
             return [a for a in document["adjustments"] if set(a.get("when", {})) == {"simulation"}]
-        self.assertCountEqual(under_an_engine(platform), under_an_engine(openarm) + [
+        isaac_rate = {"target": "backbone_inst", "when": {"simulation": "isaac_sim"},
+                      "set_arguments": {"follower_state_rate_hz": 60}}
+        self.assertIn(isaac_rate, under_an_engine(openarm))
+        self.assertCountEqual(under_an_engine(platform), [a for a in under_an_engine(openarm) if a != isaac_rate] + [
             {"target": "backbone_inst", "when": {"simulation": "isaac_sim"},
              "set_arguments": {"velocity_rolling_window_size": 6}}])
         # The simulation stands the base, the lift and the limbs, each pair
@@ -1951,7 +1956,8 @@ class CombinationsTests(unittest.TestCase):
         # test_every_robot_with_no_commander_of_its_own_pairs_into_the_stacks_headset's,
         # the mapper among the tree's publishers,
         # test_the_bases_mapper_maps_from_its_lidar_and_publishes_on_its_tree's,
-        # and the engine adjustments above.
+        # Isaac Sim's follower rate under each camera rig, and the engine
+        # adjustments above.
         self.assertEqual([(a["target"], a["when"]) for a in platform["adjustments"]], [
             ("backbone_inst", {"robot_commander": "drive_controls"}),
             ("backbone_inst", {"robot_commander": "web_commander"}),
@@ -1959,7 +1965,8 @@ class CombinationsTests(unittest.TestCase):
             ("backbone_inst", HEADSET_LEADS_A_BASE),
             ("backbone_inst", {"navigator": "base_navigator"}),
             ("transforms_inst", {"mapper": "room_mapper"}),
-            ("backbone_inst", {"simulation": "isaac_sim"}),
+            ("backbone_inst", {"simulation": "isaac_sim", "camera_rig": "none"}),
+            ("backbone_inst", {"simulation": "isaac_sim", "camera_rig": "cameras_sim"}),
             ("backbone_inst", {"simulation": "isaac_sim"}),
             ("backbone_inst", {"simulation": "waldo"})])
 
@@ -2717,10 +2724,22 @@ class CombinationsTests(unittest.TestCase):
     def test_isaac_slows_the_simulated_backbones_state_rate(self):
         root = Path(__file__).resolve().parents[2]
         # Isaac publishes measured state once per rendered frame.
-        for robot in ["openarm_sim", PLATFORM]:
-            document = combinations.load_json5(root / ROBOT_FILES[robot], robot)
-            self.assertIn({"target": "backbone_inst", "when": {"simulation": "isaac_sim"},
-                           "set_arguments": {"follower_state_rate_hz": 60}}, document["adjustments"])
+        document = combinations.load_json5(root / ROBOT_FILES["openarm_sim"], "openarm_sim")
+        self.assertIn({"target": "backbone_inst", "when": {"simulation": "isaac_sim"},
+                       "set_arguments": {"follower_state_rate_hz": 60}}, document["adjustments"])
+        # The platform's rate follows its camera rig, which Isaac renders on
+        # every loop of its physics: one rule for each engine and rig, so one
+        # rule at most writes the rate of a launch.
+        document = combinations.load_json5(root / ROBOT_FILES[PLATFORM], PLATFORM)
+        rates = [(entry["when"], entry["set_arguments"]["follower_state_rate_hz"])
+                 for entry in document["adjustments"]
+                 if entry["target"] == "backbone_inst"
+                 and "follower_state_rate_hz" in entry.get("set_arguments", {})]
+        self.assertEqual(rates, [
+            ({"simulation": "isaac_sim", "camera_rig": "none"}, 60),
+            ({"simulation": "isaac_sim", "camera_rig": "cameras_sim"}, 8),
+            ({"simulation": "waldo"}, 8),
+        ])
 
     def test_the_so101_runs_on_actions_alone_under_none(self):
         root = Path(__file__).resolve().parents[2]

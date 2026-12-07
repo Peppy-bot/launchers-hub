@@ -5,7 +5,9 @@ import io
 import json
 from pathlib import Path
 import posixpath
+import os
 import re
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -269,19 +271,17 @@ WORKFLOW_ENDPOINT = "workflow_controls_inst"
 #: The launchers whose director and its endpoint read the simulation's clock.
 DIRECTOR_ON_THE_SIMULATION_CLOCK = ["mcp/simulation_mcp.json5", "so101_simulation.json5"]
 DIRECTOR_CLOCK = {"target": [DIRECTOR, WORKFLOW_ENDPOINT], "set_framework": {"clock": "simulation"}}
-#: The contracts of the director of the workflow fragment: the skills of a
-#: robot, the manipulation of its brain among them.
-SKILL_CONTRACTS = ["robot_identity:v1", "limb_state:v1", "postures:v1", "workspace:v1",
-                   "item_perception:v1", "item_manipulation:v1"]
-#: The contracts of the director of so101_simulation and of physical: the
-#: skills and limb_motion, which moves the arm and the gripper of a robot
-#: with no brain.
-SKILL_AND_LIMB_MOTION_CONTRACTS = ["robot_identity:v1", "limb_state:v1", "limb_motion:v1", "postures:v1",
-                                   "workspace:v1", "item_perception:v1", "item_manipulation:v1"]
+#: The contracts of the director of the workflow fragment: the skills of the
+#: brain of a robot, its perception and its manipulation.
+SKILL_CONTRACTS = ["item_perception:v1", "item_manipulation:v1"]
+#: The contracts of the director of so101_simulation and of physical:
+#: limb_state and limb_motion, which read and move the arm and the gripper
+#: of a robot with no brain, and the skills.
+SKILL_AND_LIMB_CONTRACTS = ["limb_state:v1", "limb_motion:v1", *SKILL_CONTRACTS]
 #: What so101_simulation and physical write for the contracts of their
 #: director.
-DIRECTOR_ALLOWS_LIMB_MOTION = {"target": DIRECTOR, "set_arguments": {
-    "allowed_contracts": ", ".join(SKILL_AND_LIMB_MOTION_CONTRACTS)}}
+DIRECTOR_ALLOWS_THE_LIMBS = {"target": DIRECTOR, "set_arguments": {
+    "allowed_contracts": ", ".join(SKILL_AND_LIMB_CONTRACTS)}}
 #: What every simulation launcher with robots writes at its top level for
 #: the headset: its clock, and Waldo's panel showing it.
 HEADSET_WIRING = [
@@ -486,7 +486,7 @@ class FragmentInventoryTests(unittest.TestCase):
                                  "motion_planner.json5", "so101.json5", "so101_leader.json5",
                                  "so101_sim.json5"}),
             ("botshare/fragments", {"base_navigator.json5", "cameras_sim.json5", "botshare_sim.json5",
-                                    "drive_controls.json5"}),
+                                    "drive_controls.json5", "lidar_sim.json5", "room_mapper.json5"}),
             ("teleop/fragments", {"xr_commander.json5"}),
             ("simulation/fragments", {"isaac_sim.json5", "mujoco.json5", "waldo.json5",
                                       "web_scene_commander.json5"}),
@@ -919,10 +919,11 @@ class CombinationsTests(unittest.TestCase):
         # default, so every join names one.
         openarm, so101 = 2 * 3 * 2 * 2 * 3 * 2, 1 + 2 * 2 * 2 * 2
         openarm_sim, so101_sim = 1 + openarm, 1 + 2 * 2 * 2 * 2
-        # A base has three axes of its own, its commander (none or Waldo's
-        # drive controls), its rig (off or its camera) and its navigator
-        # (none or base_navigator).
-        base_sim = 1 + 2 * 2 * 2
+        # A base has five axes of its own, its commander (none or Waldo's
+        # drive controls), its rig (off or its camera), its navigator (none or
+        # base_navigator), its lidar rig (off or its lidar) and its mapper
+        # (off or the room mapper).
+        base_sim = 1 + 2 * 2 * 2 * 2 * 2
         # The physical launcher: the endpoint and the headset each unfilled
         # or on, and the workflows on, as the file deploys them, or `none`,
         # each bare and joined by any physical robot. The workflows are a
@@ -1009,23 +1010,24 @@ class CombinationsTests(unittest.TestCase):
         # The botshare_simulation launcher: the same simulations with and
         # without their scene commander, the robots' endpoint and the headset
         # each unfilled or on; each launched with alpha under every selection
-        # of its commander, its rig and its navigator, and joined by a base,
-        # plain and under every selection of its axes.
-        base_stacks, alpha_base = (1 + 2 + 2) * 2 * 2, 2 * 2 * 2
+        # of its commander, its rig, its navigator, its lidar rig and its
+        # mapper, and joined by a base, plain and under every selection of its
+        # axes.
+        base_stacks, alpha_base = (1 + 2 + 2) * 2 * 2, 2 * 2 * 2 * 2 * 2
         base_launcher = combos("botshare_simulation")
         self.assertEqual(len(base_launcher), base_stacks * (alpha_base + base_sim))
         self.assertIn(["combo", "botshare_simulation", "simulation=waldo", "", "", "", "-"], base_launcher)
         self.assertIn(["combo", "botshare_simulation", "simulation=mujoco", "", "", "", "-"], base_launcher)
         self.assertIn(
-            ["combo", "botshare_simulation", "simulation=waldo,robot_control=robot_control,alpha.robot_commander=none,alpha.camera_rig=cameras_sim,alpha.navigator=none", "", "", "", "-"],
+            ["combo", "botshare_simulation", "simulation=waldo,robot_control=robot_control,alpha.robot_commander=none,alpha.camera_rig=cameras_sim,alpha.navigator=none,alpha.lidar_rig=none,alpha.mapper=none", "", "", "", "-"],
             base_launcher,
         )
         self.assertIn(
-            ["combo", "botshare_simulation", "simulation=waldo,alpha.robot_commander=drive_controls,alpha.camera_rig=none,alpha.navigator=none", "", "", "", "-"],
+            ["combo", "botshare_simulation", "simulation=waldo,alpha.robot_commander=drive_controls,alpha.camera_rig=none,alpha.navigator=none,alpha.lidar_rig=none,alpha.mapper=none", "", "", "", "-"],
             base_launcher,
         )
         self.assertIn(
-            ["combo", "botshare_simulation", "simulation=waldo,robot_control=robot_control,alpha.robot_commander=none,alpha.camera_rig=cameras_sim,alpha.navigator=base_navigator", "", "", "", "-"],
+            ["combo", "botshare_simulation", "simulation=waldo,robot_control=robot_control,alpha.robot_commander=none,alpha.camera_rig=cameras_sim,alpha.navigator=base_navigator,alpha.lidar_rig=none,alpha.mapper=none", "", "", "", "-"],
             base_launcher,
         )
         self.assertIn(
@@ -1033,11 +1035,11 @@ class CombinationsTests(unittest.TestCase):
             base_launcher,
         )
         self.assertIn(
-            ["combo", "botshare_simulation", "simulation=waldo,robot_control=robot_control", "", "botshare_sim", "robot_commander=none,camera_rig=cameras_sim,navigator=none", "-"],
+            ["combo", "botshare_simulation", "simulation=waldo,robot_control=robot_control", "", "botshare_sim", "robot_commander=none,camera_rig=cameras_sim,navigator=none,lidar_rig=none,mapper=none", "-"],
             base_launcher,
         )
         self.assertIn(
-            ["combo", "botshare_simulation", "simulation=waldo,robot_control=robot_control", "", "botshare_sim", "robot_commander=none,camera_rig=cameras_sim,navigator=base_navigator", "-"],
+            ["combo", "botshare_simulation", "simulation=waldo,robot_control=robot_control", "", "botshare_sim", "robot_commander=none,camera_rig=cameras_sim,navigator=base_navigator,lidar_rig=none,mapper=none", "-"],
             base_launcher,
         )
         references = next(line for line in lines if line.startswith("launcher\tbotshare_simulation\t"))
@@ -1741,6 +1743,60 @@ class CombinationsTests(unittest.TestCase):
         self.assertIn("select navigator=none", refusal["reason"])
         self.assertIn("select robot_commander=none", refusal["reason"])
 
+    def test_the_bases_mapper_maps_from_its_lidar_and_publishes_on_its_tree(self):
+        root = Path(__file__).resolve().parents[2]
+        base = combinations.load_json5(root / ROBOT_FILES["botshare_sim"], "botshare_sim")
+        # The lidar rig sweeps the lidar and the mapper maps from it, each its
+        # own axis; the base starts with neither.
+        self.assertEqual(axis_of(base, "lidar_rig")["options"],
+                         {"none": "../../common/fragments/none.json5", "lidar_sim": "lidar_sim.json5"})
+        self.assertEqual(axis_of(base, "mapper")["options"],
+                         {"none": "../../common/fragments/none.json5", "room_mapper": "room_mapper.json5"})
+        self.assertIn({"lidar_rig": "none"}, base["deployments"])
+        self.assertIn({"mapper": "none"}, base["deployments"])
+        # The lidar needs a consumer, the mapper or the navigator, and the mapper
+        # needs the lidar: each refusal says what to select.
+        unread, = [c for c in base["constraints"] if c.get("when") == {"lidar_rig": "lidar_sim"}]
+        self.assertEqual(unread["requires"], [{"mapper": "room_mapper"}, {"navigator": "base_navigator"}])
+        self.assertIn("select mapper=room_mapper", unread["reason"])
+        self.assertIn("lidar_rig=none", unread["reason"])
+        # The lidar's relay, named as the lidar of the model's description,
+        # pairs into the simulation's lidars slot and reads its frame from the
+        # initializer.
+        relays = [instance for deployment in option_file(ROBOT_FILES["botshare_sim"], "lidar_sim.json5")["deployments"]
+                  for instance in deployment["instances"]]
+        self.assertEqual([(relay["instance_id"], relay["links"]) for relay in relays],
+                         [("lidar", {"simulation": "simulation_inst/lidars", "sensor_mounts": "init_inst"})])
+        mappers = [instance for deployment in option_file(ROBOT_FILES["botshare_sim"], "room_mapper.json5")["deployments"]
+                   for instance in deployment["instances"]]
+        self.assertEqual([(mapper["instance_id"], mapper["links"]) for mapper in mappers],
+                         [("mapper_inst", {"lidar": "lidar", "base": "backbone_inst", "sensor_mounts": "init_inst",
+                                           "transform_lookup": "transforms_inst"})])
+        self.assertEqual({mapper["framework"]["clock"] for mapper in [*relays, *mappers]}, {"simulation"})
+        # The mapper publishes map to odom: the transform server takes it
+        # among the tree's publishers while it maps.
+        publishers = [a for a in base["adjustments"] if a["target"] == "transforms_inst"]
+        self.assertEqual(publishers, [{"target": "transforms_inst", "when": {"mapper": "room_mapper"},
+                                       "add_links": {"transforms": ["mapper_inst"]}}])
+        # The mapper needs the lidar and a caller: without either the launch
+        # is refused, its reason saying what to select.
+        blind, caller = [c for c in base["constraints"] if c.get("when") == {"mapper": "room_mapper"}]
+        self.assertEqual(blind["requires"], [{"lidar_rig": "lidar_sim"}])
+        self.assertIn("select lidar_rig=lidar_sim", blind["reason"])
+        self.assertEqual(caller["requires"], [{"robot_control": "robot_control"}])
+        self.assertIn("launch with robot_control", caller["reason"])
+        for refusal in (blind, caller):
+            self.assertIn("mapper=none", refusal["reason"])
+        # Each launcher that offers the base lists the mapper's room_map on
+        # the robots' endpoint while the copy maps.
+        for path in ["botshare_simulation.json5", "mcp/simulation_mcp.json5"]:
+            with self.subTest(path=path):
+                document = combinations.load_json5(root / path, path)
+                listed = [a for a in robot_option(document, "botshare_sim")["adjustments"]
+                          if a.get("when") == {"mapper": "room_mapper"}]
+                self.assertEqual(listed, [{"target": "robot_control_inst", "when": {"mapper": "room_mapper"},
+                                           "add_links": {"room_map": ["mapper_inst"]}}])
+
     def test_the_bases_rig_renders_its_camera(self):
         root = Path(__file__).resolve().parents[2]
         base = combinations.load_json5(root / ROBOT_FILES["botshare_sim"], "botshare_sim")
@@ -1756,13 +1812,15 @@ class CombinationsTests(unittest.TestCase):
         # The backbone takes its wheels and its outline from the URDF of the
         # model it asks the initializer for: its arguments copy neither, and
         # the robot adjusts nothing of it per rig. Its adjustments are its
-        # leaders, test_the_base_pairs_its_one_leader's, and the odometry
-        # window under Isaac Sim,
+        # leaders, test_the_base_pairs_its_one_leader's, the mapper among the
+        # tree's publishers,
+        # test_the_bases_mapper_maps_from_its_lidar_and_publishes_on_its_tree's,
+        # and the odometry window under Isaac Sim,
         # test_the_bases_odometry_window_spans_a_tenth_of_a_second_in_every_simulation's.
         arguments = instance_of(base, "backbone_inst")["arguments"]
         self.assertEqual(set(arguments), {"linear_limits", "angular_limits", "smoothing_frequency_hz", "velocity_rolling_window_size",
-                                          "rotate_to_heading_min_angle_rad", "stop_answer_timeout_s",
-                                          "lookup_timeout_s"})
+                                          "rotate_to_heading_min_angle_rad", "min_turn_rate_rad_s", "min_forward_speed_m_s",
+                                          "min_backward_speed_m_s", "stop_answer_timeout_s", "lookup_timeout_s"})
         # Until its commander, its navigator or the headset pairs a leader,
         # the base's leader_base slot stands vacant, its reason naming all
         # three.
@@ -1773,7 +1831,7 @@ class CombinationsTests(unittest.TestCase):
         self.assertIn("xr_commander", leader["vacant"])
         self.assertEqual([adjustment["when"] for adjustment in base["adjustments"]],
                          [{"robot_commander": "drive_controls"}, HEADSET_LEADS_A_BASE,
-                          {"navigator": "base_navigator"}, {"simulation": "isaac_sim"}])
+                          {"navigator": "base_navigator"}, {"mapper": "room_mapper"}, {"simulation": "isaac_sim"}])
         # Every launcher lists the camera the rig renders on the MCP endpoint.
         for path, robots in ROBOT_LAUNCHERS.items():
             if "botshare_sim" not in robots:
@@ -1800,7 +1858,7 @@ class CombinationsTests(unittest.TestCase):
             spans[engine] = Fraction(window, rate)
         self.assertEqual(spans, dict.fromkeys(spans, Fraction(1, 10)))
 
-    def test_the_bases_navigator_leads_it_around_what_its_camera_sees(self):
+    def test_the_bases_navigator_leads_it_around_what_its_camera_and_its_lidar_see(self):
         root = Path(__file__).resolve().parents[2]
         base = combinations.load_json5(root / ROBOT_FILES["botshare_sim"], "botshare_sim")
         # An axis of the robot's own, `one`, deployed as `none`: a copy runs
@@ -1812,9 +1870,12 @@ class CombinationsTests(unittest.TestCase):
         self.assertIn({"navigator": "none"}, base["deployments"])
         # One navigator on the simulation's clock. It reads what the base is
         # from the backbone, the sensors the base carries from the
-        # initializer, the robot's tree from every publisher the transform
-        # server reads, and the depth frames and geometry of the rig's
-        # relays, and writes no adjustment: the robot file pairs it.
+        # initializer and odom's tree from the publishers the transform
+        # server's own links name, the initializer and the backbone; it
+        # places map by the room mapper's map_poses. Its own adjustments bind
+        # the rig's relays, the lidar's relay and the room mapper of the axes
+        # that run them, and its map link stays vacant, saying what to select,
+        # while no room mapper runs.
         fragment = option_file(ROBOT_FILES["botshare_sim"], "base_navigator.json5")
         deployment, = fragment["deployments"]
         self.assertEqual(deployment["source"], {"name": "base_navigator", "tag": "v1"})
@@ -1824,22 +1885,41 @@ class CombinationsTests(unittest.TestCase):
         relays = [instance["instance_id"]
                   for rig in option_file(ROBOT_FILES["botshare_sim"], "cameras_sim.json5")["deployments"]
                   for instance in rig["instances"]]
-        self.assertEqual(navigator["links"], {
+        lidars = [instance["instance_id"]
+                  for rig in option_file(ROBOT_FILES["botshare_sim"], "lidar_sim.json5")["deployments"]
+                  for instance in rig["instances"]]
+        mappers = [instance["instance_id"]
+                   for deployment in option_file(ROBOT_FILES["botshare_sim"], "room_mapper.json5")["deployments"]
+                   for instance in deployment["instances"]]
+        links = dict(navigator["links"])
+        unmapped = links.pop("room_map")
+        self.assertEqual(links, {
             "base_state": "backbone_inst",
             "sensor_mounts": "init_inst",
             "transforms": instance_of(base, "transforms_inst")["links"]["transforms"],
-            "cameras": relays,
-            "geometry": relays,
         })
-        self.assertNotIn("adjustments", fragment)
+        self.assertEqual(set(unmapped), {"vacant"})
+        self.assertIn("select mapper=room_mapper", unmapped["vacant"])
+        self.assertEqual(fragment["adjustments"], [
+            {"target": "navigator_inst", "when": {"camera_rig": "cameras_sim"},
+             "add_links": {"cameras": relays, "geometry": relays}},
+            {"target": "navigator_inst", "when": {"lidar_rig": "lidar_sim"}, "add_links": {"lidars": lidars}},
+            {"target": "navigator_inst", "when": {"mapper": "room_mapper"},
+             "set_links": {"room_map": mappers[0]}},
+        ])
+        self.assertEqual(len(mappers), 1)
         # The navigator leads the base: the backbone pairs into its base slot.
         self.assertIn({"target": "backbone_inst", "when": {"navigator": "base_navigator"},
                        "set_links": {"leader_base": "navigator_inst/base"}}, base["adjustments"])
-        # The navigator reads the rig's camera, so it requires the rig and is
-        # one of the camera's consumers, each rule saying what to select.
+        # The navigator reads the rig's camera or the lidar, so it requires
+        # one of them and is a consumer of each, each rule saying what to
+        # select.
         rule, = [c for c in base["constraints"] if c.get("when") == {"navigator": "base_navigator"}]
-        self.assertEqual(rule["requires"], [{"camera_rig": "cameras_sim"}])
-        self.assertIn("select camera_rig=cameras_sim, or navigator=none", rule["reason"])
+        self.assertEqual(rule["requires"], [{"camera_rig": "cameras_sim"}, {"lidar_rig": "lidar_sim"}])
+        self.assertIn("select camera_rig=cameras_sim or lidar_rig=lidar_sim, or navigator=none", rule["reason"])
+        lidar_consumer, = [c for c in base["constraints"] if c.get("when") == {"lidar_rig": "lidar_sim"}]
+        self.assertIn({"navigator": "base_navigator"}, lidar_consumer["requires"])
+        self.assertIn("base_navigator (its grid reads them)", lidar_consumer["reason"])
         consumer, = [c for c in base["constraints"] if c.get("when") == {"camera_rig": "cameras_sim"}]
         self.assertEqual(consumer["requires"],
                          [{"robot_control": "robot_control"}, HEADSET_LEADS_A_BASE, {"navigator": "base_navigator"}])
@@ -1976,7 +2056,7 @@ class CombinationsTests(unittest.TestCase):
                     ([RENDERING_ON] if path == "mcp/simulation_mcp.json5" else [])
                     + [SERVER_CLOCK]
                     + ([DIRECTOR_CLOCK] if path in DIRECTOR_ON_THE_SIMULATION_CLOCK else [])
-                    + ([DIRECTOR_ALLOWS_LIMB_MOTION] if path == "so101_simulation.json5" else [])
+                    + ([DIRECTOR_ALLOWS_THE_LIMBS] if path == "so101_simulation.json5" else [])
                     + HEADSET_WIRING
                 )
                 self.assertEqual(
@@ -1987,7 +2067,7 @@ class CombinationsTests(unittest.TestCase):
         # test_the_workflow_axis_deploys_the_director_and_its_endpoint says
         # why these contracts.
         self.assertEqual(
-            [a for a in physical["adjustments"] if "set_daemon_scopes" not in a], [DIRECTOR_ALLOWS_LIMB_MOTION])
+            [a for a in physical["adjustments"] if "set_daemon_scopes" not in a], [DIRECTOR_ALLOWS_THE_LIMBS])
         # It lists no robot, and deploys the workflows.
         self.assertEqual(physical["deployments"], [{"workflow_control": "workflow_control"}])
         # Every rig is listed: color and depth on hardware, where neither
@@ -2025,8 +2105,8 @@ class CombinationsTests(unittest.TestCase):
         self.assertEqual(instance["daemon_scopes"], {"fleet": {"members": ["list", "contract", "changes", "lease", "check_move"]}})
         self.assertNotIn("links", instance)
         self.assertNotIn("core_node", instance)
-        # A run in a simulation commands the skills of a robot, the brain's
-        # manipulation among them, and no arm or gripper move of limb_motion.
+        # A run in a simulation commands the skills of the brain of a robot,
+        # and no arm or gripper move of limb_motion.
         self.assertEqual(contracts_of(instance["arguments"]), SKILL_CONTRACTS)
         self.assertNotIn("adjustments", fragment)
         # The MCP launcher does not set the contracts of its director, which
@@ -2035,18 +2115,20 @@ class CombinationsTests(unittest.TestCase):
         mcp_launcher = combinations.load_json5(root / "mcp/simulation_mcp.json5", "mcp/simulation_mcp.json5")
         self.assertEqual(director_contracts_set(mcp_launcher), [])
         # The SO-101 of so101_simulation has no brain: its director allows
-        # limb_motion, the one way a workflow moves that arm and that
-        # gripper, beside the skills that an OpenArm with a brain answers.
+        # limb_state and limb_motion, the one way a workflow reads and moves
+        # that arm and that gripper, beside the skills that an OpenArm with
+        # a brain answers. It allows neither postures nor workspace.
         so101_launcher = combinations.load_json5(root / "so101_simulation.json5", "so101_simulation.json5")
-        self.assertEqual(director_contracts_set(so101_launcher), [SKILL_AND_LIMB_MOTION_CONTRACTS])
+        self.assertEqual(director_contracts_set(so101_launcher), [SKILL_AND_LIMB_CONTRACTS])
         # A physical OpenArm v2 that joins with its rig and a brain answers
         # the skills, so a workflow picks up, places and drops items there
         # through the manipulation of the brain. An SO-101 has no brain, and
         # an OpenArm joins without one unless its join selects it: the
-        # director of physical allows limb_motion too, the one way a
-        # workflow moves the arm and the gripper of such a robot.
+        # director of physical allows limb_state and limb_motion too, the
+        # one way a workflow reads and moves the arm and the gripper of such
+        # a robot.
         physical = combinations.load_json5(root / "physical.json5", "physical.json5")
-        self.assertEqual(director_contracts_set(physical), [SKILL_AND_LIMB_MOTION_CONTRACTS])
+        self.assertEqual(director_contracts_set(physical), [SKILL_AND_LIMB_CONTRACTS])
         self.assertEqual(endpoint["source"], {"exposures": ["workflow_controls:v1"]})
         server, = endpoint["instances"]
         self.assertEqual((server["instance_id"], server["arguments"], server["links"]),
@@ -2058,7 +2140,7 @@ class CombinationsTests(unittest.TestCase):
         # so101_simulation `--with workflow_control` turns it on.
         # openarm_simulation does not carry it, and runs workflows through
         # simulation_mcp. Nor does botshare_simulation: a base answers none
-        # of the director's contracts but robot_identity.
+        # of the director's contracts.
         for path, cardinality, options, deployed, fixed in [
             ("mcp/simulation_mcp.json5", "one",
              {"workflow_control": "fragments/workflow_control.json5"}, "workflow_control", True),
@@ -2913,7 +2995,8 @@ class CombinationsTests(unittest.TestCase):
                       "motion_planner": "motion_planner"}},
             {"robot": "so101_sim", "with": {"robot_commander": "none", "camera_rig": "cameras_sim",
                                             "motion_planner": "motion_planner"}},
-            {"robot": "botshare_sim", "with": {"robot_commander": "none", "camera_rig": "cameras_sim", "navigator": "none"}},
+            {"robot": "botshare_sim", "with": {"robot_commander": "none", "camera_rig": "cameras_sim", "navigator": "none",
+                                               "lidar_rig": "lidar_sim", "mapper": "room_mapper"}},
         ])
         launcher = combinations.read_launcher(root, path)
         self.assertEqual(launcher.copies, [])
@@ -3892,6 +3975,45 @@ class ScopeTests(unittest.TestCase):
     def test_documentation_alone_covers_nothing(self):
         self.assertIs(self.kind(["Readme.md", "openarm/README.MD"]), combinations.ScopeKind.NOTHING)
 
+    def test_metadata_alone_covers_nothing(self):
+        scope = combinations.classify_scope(
+            [
+                ".github/CODEOWNERS",
+                ".github/workflows/open-code-review.yml",
+                ".github/workflows/pr-title.yml",
+                ".opencodereview/rule.json",
+                ".claude/settings.json",
+                "LICENSE",
+                "AGENTS.md",
+            ],
+            self.LAUNCHER_FILES,
+        )
+        self.assertIs(scope.kind, combinations.ScopeKind.NOTHING)
+        self.assertIn("metadata", scope.reason)
+
+    def test_metadata_beside_a_launcher_file_covers_what_the_file_changes(self):
+        scope = combinations.classify_scope([".github/CODEOWNERS", "fleet.json5"], self.LAUNCHER_FILES)
+        self.assertIs(scope.kind, combinations.ScopeKind.CHANGED)
+        self.assertEqual(scope.changed, ("fleet.json5",))
+
+    def test_the_test_harness_covers_everything(self):
+        for path in (
+            ".github/workflows/tests.yml",
+            ".github/workflows/actions.lock",
+            ".github/scripts/launcher_combinations.py",
+            ".github/actions/setup/action.yml",
+            ".github/unlaunchable-nodes.json5",
+        ):
+            with self.subTest(path=path):
+                scope = combinations.classify_scope([".github/CODEOWNERS", path], self.LAUNCHER_FILES)
+                self.assertIs(scope.kind, combinations.ScopeKind.EVERYTHING)
+                self.assertIn(f"`{path}` is outside every launcher", scope.reason)
+
+    def test_an_unknown_file_outside_every_launcher_covers_everything(self):
+        for path in ("peppy_repository.json5", ".gitignore", "openarm/fragments/old.json5"):
+            with self.subTest(path=path):
+                self.assertIs(self.kind(["Readme.md", path]), combinations.ScopeKind.EVERYTHING)
+
     def test_a_file_outside_every_launcher_covers_everything_and_is_named(self):
         scope = combinations.classify_scope(
             ["fleet.json5", ".github/workflows/tests.yml"], self.LAUNCHER_FILES)
@@ -3906,21 +4028,146 @@ class ScopeTests(unittest.TestCase):
             write_repository(root / "head", launchers)
             if base_launchers is not None:
                 write_repository(root / "base", base_launchers)
-            (root / "changed.txt").write_text("".join(f"{file}\n" for file in changed))
             output = root / "output.txt"
             with patch.dict(combinations.os.environ, {"GITHUB_OUTPUT": str(output)}), \
                     contextlib.redirect_stdout(io.StringIO()):
                 combinations.command_scope(
-                    root / "head", root / "changed.txt",
+                    root / "head", changed,
                     root / "base" if base_launchers is not None else None, root / "scope.json")
             return combinations.read_scope(root / "scope.json").kind, output.read_text()
 
     def test_the_step_reports_whether_anything_is_planned(self):
         launchers = {"fleet": simulation_launcher("mujoco")}
-        self.assertEqual(self.scoped(["fleet.json5"], launchers), (combinations.ScopeKind.CHANGED, "any=true\n"))
-        self.assertEqual(self.scoped(["Readme.md"], launchers), (combinations.ScopeKind.NOTHING, "any=false\n"))
-        self.assertEqual(self.scoped(["fleet.json5", "LICENSE"], launchers),
-                         (combinations.ScopeKind.EVERYTHING, "any=true\n"))
+        self.assertEqual(
+            self.scoped(["fleet.json5"], launchers),
+            (combinations.ScopeKind.CHANGED, "any=true\nworkflow_e2e=false\n"),
+        )
+        self.assertEqual(
+            self.scoped(["Readme.md"], launchers),
+            (combinations.ScopeKind.NOTHING, "any=false\nworkflow_e2e=false\n"),
+        )
+        self.assertEqual(
+            self.scoped(["fleet.json5", ".gitignore"], launchers),
+            (combinations.ScopeKind.EVERYTHING, "any=true\nworkflow_e2e=true\n"),
+        )
+        self.assertEqual(
+            self.scoped([".github/CODEOWNERS", "LICENSE"], launchers),
+            (combinations.ScopeKind.NOTHING, "any=false\nworkflow_e2e=false\n"),
+        )
+
+    def test_workflow_e2e_scope_and_sibling_set_detection(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            head = root / "head"
+            write_repository(head, {"other": simulation_launcher("mujoco")})
+            (head / "mcp" / "fragments").mkdir(parents=True)
+            (head / "mcp" / "fragments" / "workflow_control.json5").write_text(
+                json.dumps({"peppy_schema": "launcher_fragment/v1", "deployments": []})
+            )
+            wf_launcher = {
+                "peppy_schema": "launcher/v1",
+                "description": LAUNCHER_DESCRIPTION,
+                "components": [
+                    simulation_axis("mujoco"),
+                    {
+                        "name": "workflow_control",
+                        "cardinality": "zero_or_one",
+                        "options": {"workflow_control": "mcp/fragments/workflow_control.json5"},
+                    },
+                ],
+                "deployments": [{"simulation": "mujoco"}],
+            }
+            (head / "wf.json5").write_text(json.dumps(wf_launcher))
+            (head / "peppy_repository.json5").write_text(
+                json.dumps(
+                    {
+                        "launchers": {
+                            "other": {"path": "other.json5"},
+                            "wf": {"path": "wf.json5"},
+                        }
+                    }
+                )
+            )
+            wf_files = combinations.workflow_launcher_files(head)
+            self.assertIn("wf.json5", wf_files)
+            self.assertIn("mcp/fragments/workflow_control.json5", wf_files)
+            self.assertNotIn("other.json5", wf_files)
+
+            self.assertTrue(
+                combinations.workflow_e2e_needed(
+                    combinations.Scope(combinations.ScopeKind.CHANGED, "r", ("wf.json5",)),
+                    wf_files,
+                )
+            )
+            self.assertTrue(
+                combinations.workflow_e2e_needed(
+                    combinations.Scope(
+                        combinations.ScopeKind.CHANGED,
+                        "r",
+                        ("mcp/fragments/workflow_control.json5",),
+                    ),
+                    wf_files,
+                )
+            )
+            self.assertFalse(
+                combinations.workflow_e2e_needed(
+                    combinations.Scope(combinations.ScopeKind.CHANGED, "r", ("other.json5",)),
+                    wf_files,
+                )
+            )
+            self.assertFalse(
+                combinations.workflow_e2e_needed(
+                    combinations.Scope(combinations.ScopeKind.NOTHING, "r", ()),
+                    wf_files,
+                )
+            )
+            self.assertTrue(
+                combinations.workflow_e2e_needed(
+                    combinations.Scope(combinations.ScopeKind.EVERYTHING, "r", ()),
+                    wf_files,
+                )
+            )
+
+        self.assertFalse(combinations.set_touches_sibling(""))
+        self.assertFalse(
+            combinations.set_touches_sibling(
+                json.dumps(
+                    {
+                        "name": "feat/x",
+                        "peppy": {"ref": "dev"},
+                        "hubs": {
+                            "launchers-hub": {"ref": "checkout"},
+                            "nodes-hub": {"ref": "main"},
+                        },
+                    }
+                )
+            )
+        )
+        self.assertTrue(
+            combinations.set_touches_sibling(
+                json.dumps(
+                    {
+                        "name": "feat/x",
+                        "peppy": {"ref": "feat/x"},
+                        "hubs": {"launchers-hub": {"ref": "checkout"}},
+                    }
+                )
+            )
+        )
+        self.assertTrue(
+            combinations.set_touches_sibling(
+                json.dumps(
+                    {
+                        "name": "feat/x",
+                        "peppy": {"ref": "dev"},
+                        "hubs": {
+                            "launchers-hub": {"ref": "checkout"},
+                            "nodes-hub": {"ref": "feat/x"},
+                        },
+                    }
+                )
+            )
+        )
 
     def test_a_launcher_the_pull_request_deletes_is_still_a_launcher_file(self):
         kind, _ = self.scoped(
@@ -4006,6 +4253,84 @@ class ScopeTests(unittest.TestCase):
 
 
 JOINED_INSTANCES = ["bravo_backbone_inst", "bravo_commander_inst"]
+
+
+def git(*arguments, cwd):
+    """Run git in `cwd` with no configuration of the host, so a signing key
+    or a hook of the machine that runs the tests changes nothing."""
+    environment = {
+        **os.environ,
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_AUTHOR_NAME": "CI",
+        "GIT_AUTHOR_EMAIL": "ci@example.invalid",
+        "GIT_COMMITTER_NAME": "CI",
+        "GIT_COMMITTER_EMAIL": "ci@example.invalid",
+    }
+    return subprocess.run(
+        ["git", *arguments], cwd=cwd, env=environment, check=True,
+        capture_output=True, text=True,
+    ).stdout.strip()
+
+
+class PullRequestTests(unittest.TestCase):
+    """The diff of a pull request and its base tree, in a repository of its
+    own."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name) / "repository"
+        self.base_root = Path(directory.name) / "base"
+        self.root.mkdir()
+        git("init", "--quiet", "--initial-branch=main", cwd=self.root)
+        self.write("fleet.json5", "{}\n" * 20)
+        self.write("openarm/fragments/mujoco.json5", "{}\n")
+        self.base = self.commit("base")
+
+    def write(self, relative, content):
+        path = self.root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content)
+
+    def commit(self, message):
+        git("add", "--all", cwd=self.root)
+        git("commit", "--quiet", "--allow-empty", "--message", message, cwd=self.root)
+        return git("rev-parse", "HEAD", cwd=self.root)
+
+    def read(self, base_sha):
+        with contextlib.chdir(self.root):
+            return combinations.read_pull_request(base_sha, self.base_root)
+
+    def test_a_change_names_its_files_and_extracts_the_base_tree(self):
+        self.write("fleet.json5", "{ changed: true }\n")
+        self.commit("edit")
+        self.assertEqual(self.read(self.base), ["fleet.json5"])
+        self.assertEqual((self.base_root / "fleet.json5").read_text(), "{}\n" * 20)
+        self.assertTrue((self.base_root / "openarm/fragments/mujoco.json5").is_file())
+
+    def test_a_moved_file_counts_at_its_old_and_its_new_path(self):
+        git("mv", "fleet.json5", "fleet_moved.json5", cwd=self.root)
+        self.commit("move")
+        self.assertEqual(sorted(self.read(self.base)), ["fleet.json5", "fleet_moved.json5"])
+
+    def test_a_deleted_file_counts_at_its_path(self):
+        git("rm", "--quiet", "openarm/fragments/mujoco.json5", cwd=self.root)
+        self.commit("delete")
+        self.assertEqual(self.read(self.base), ["openarm/fragments/mujoco.json5"])
+
+    def test_an_empty_diff_names_no_file(self):
+        self.commit("nothing")
+        self.assertEqual(self.read(self.base), [])
+
+    def test_no_base_is_no_pull_request(self):
+        self.assertIsNone(self.read(""))
+        self.assertFalse(self.base_root.exists())
+
+    def test_a_base_that_cannot_be_read_covers_everything(self):
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            self.assertIsNone(self.read("0" * 40))
+        self.assertIn("::warning::could not read the pull request's base", printed.getvalue())
 
 
 class LaunchVariableTests(unittest.TestCase):

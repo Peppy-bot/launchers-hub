@@ -14,6 +14,8 @@ CI.
 
 scope decides what a change can reach from the files it touches: every
 combination, the combinations whose resolved plan the change moves, or
+nothing. A change to metadata alone (the code owners, the other workflows,
+the review, agent and editor settings, documentation and the licence) reaches
 nothing. A launcher's description is prose that no launch reads, so the
 resolved plan leaves it out, and a change to it alone moves no plan.
 
@@ -75,6 +77,7 @@ import subprocess
 import sys
 import time
 from dataclasses import asdict, dataclass, field
+from pathlib import PurePosixPath
 
 # peppy's own cross-combination check refuses to enumerate a selection space
 # larger than this (daemon-config-internal, COMBINATION_CEILING); the CI holds
@@ -1043,12 +1046,60 @@ def command_enumerate(root):
 # ---------------------------------------------------------------------------
 
 
+#: The files under .github that .github/workflows/tests.yml runs or reads:
+#: the workflow, the lockfile that pins the commits of its actions, its
+#: scripts, the local actions and the skip file. A name that ends with `/` is
+#: a directory.
+TEST_HARNESS = (
+    ".github/workflows/tests.yml",
+    ".github/workflows/actions.lock",
+    ".github/scripts/",
+    ".github/actions/",
+    ".github/unlaunchable-nodes.json5",
+)
+
+#: The directories of review, agent and editor settings, at any depth.
+METADATA_DIRECTORIES = {".claude", ".opencodereview", ".vscode"}
+
+#: The files that no launch and no check reads, by their lowercase name: the
+#: licence, the notice and the MCP settings of the agents. A Markdown file is
+#: metadata too. `.gitignore` is not: `peppy repo index` reads it.
+METADATA_FILES = {"license", "license.txt", "notice", "notice.txt", ".mcp.json"}
+
+
+def is_test_harness(path):
+    """Whether the test workflow runs or reads the file at `path`."""
+    return any(
+        path.startswith(entry) if entry.endswith("/") else path == entry
+        for entry in TEST_HARNESS
+    )
+
+
+def is_metadata(path):
+    """Whether a file outside every launcher is one that no launch and no
+    check reads.
+
+    Under .github, each file is metadata but the test harness: the code
+    owners, the templates and the other workflows. Outside it, documentation,
+    the licence and the review, agent and editor settings are. Each other
+    file is not, so a file that no rule names puts every combination in
+    scope.
+    """
+    if path.startswith(".github/"):
+        return not is_test_harness(path)
+    parts = PurePosixPath(path).parts
+    if METADATA_DIRECTORIES.intersection(parts):
+        return True
+    name = parts[-1].lower()
+    return name.endswith(".md") or name in METADATA_FILES
+
+
 class ScopeKind(enum.Enum):
     #: Every combination of every launcher.
     EVERYTHING = "everything"
     #: The combinations whose resolved plan differs from the base tree's.
     CHANGED = "changed"
-    #: No combination: the change touches documentation alone.
+    #: No combination: the change touches metadata alone.
     NOTHING = "nothing"
 
 
@@ -1069,21 +1120,21 @@ def classify_scope(changed_files, launcher_files):
     A launcher's whole behavior is the plan its combinations resolve to, so
     a change confined to launcher files reaches exactly the combinations
     whose plan it moves. Nothing narrower can be proven safe for a file
-    outside every launcher, so it selects every combination, except a
-    Markdown file, which nothing launches.
+    outside every launcher, so it selects every combination, except
+    metadata (see `is_metadata`), which nothing launches.
     """
     if changed_files is None:
         return Scope(ScopeKind.EVERYTHING, "no pull request diff narrows this run", ())
     if not changed_files:
         return Scope(ScopeKind.EVERYTHING, "the pull request's diff names no file", ())
     outside = [file for file in changed_files if file not in launcher_files]
-    unknown = [file for file in outside if not file.lower().endswith(".md")]
+    unknown = [file for file in outside if not is_metadata(file)]
     if unknown:
         return Scope(ScopeKind.EVERYTHING, f"`{unknown[0]}` is outside every launcher", ())
     if len(outside) == len(changed_files):
         return Scope(
             ScopeKind.NOTHING,
-            "this pull request changes only documentation outside every launcher",
+            "this pull request changes only metadata outside every launcher",
             (),
         )
     return Scope(
@@ -1094,11 +1145,40 @@ def classify_scope(changed_files, launcher_files):
     )
 
 
-def read_changed_files(path):
-    if path is None:
+def read_pull_request(base_sha, base_root):
+    """The files a pull request changes against the commit it branched from,
+    with the tree of that commit extracted at `base_root`, so the plan can
+    resolve the same combinations in both trees and keep the ones that
+    differ. `None` outside a pull request (no `base_sha`), and when the base
+    cannot be found or read: the run then covers every combination.
+
+    With no rename detection, a moved or deleted file counts at its old path
+    too.
+    """
+    if not base_sha:
         return None
-    with open(path, encoding="utf-8") as handle:
-        return [line.rstrip("\n") for line in handle if line.strip()]
+
+    def run(command, **options):
+        return subprocess.run(command, check=True, capture_output=True, **options).stdout
+
+    try:
+        base = run(["git", "merge-base", base_sha, "HEAD"], text=True).strip()
+        diff = run(["git", "diff", "--no-renames", "--name-only", base, "HEAD"], text=True)
+        archive = run(["git", "archive", base])
+        os.makedirs(base_root, exist_ok=True)
+        run(["tar", "-x", "-C", str(base_root)], input=archive)
+    except subprocess.CalledProcessError as error:
+        reason = os.fsdecode(error.stderr or b"").strip() or str(error)
+    except OSError as error:
+        reason = str(error)
+    else:
+        return [line for line in diff.splitlines() if line]
+    print(
+        f"::warning::could not read the pull request's base, so this run covers every "
+        f"combination: {reason}",
+        flush=True,
+    )
+    return None
 
 
 def write_scope(scope, path):
@@ -1121,22 +1201,71 @@ SCOPE_HEADLINES = {
     ScopeKind.NOTHING: "Running nothing",
 }
 
+#: Fragment that brings the workflow director into a launcher. Any change to a
+#: launcher or fragment composing it triggers the workflow bundle end-to-end job.
+WORKFLOW_CONTROL_FRAGMENT = "mcp/fragments/workflow_control.json5"
 
-def command_scope(root, changed_files_path, base_root, scope_path):
+
+def workflow_launcher_files(root, base_root=None):
+    """Repository-relative paths belonging to launchers that reference workflow_control."""
+    files = set()
+    for launcher in read_inventory(root):
+        if WORKFLOW_CONTROL_FRAGMENT in launcher.files:
+            files |= launcher.files
+    if base_root is not None:
+        for launcher in read_base_inventory(base_root):
+            if WORKFLOW_CONTROL_FRAGMENT in launcher.files:
+                files |= launcher.files
+    return files
+
+
+def workflow_e2e_needed(scope, workflow_files):
+    """Whether the workflow bundle end-to-end check must run for `scope`."""
+    if scope.kind is ScopeKind.EVERYTHING:
+        return True
+    if scope.kind is ScopeKind.CHANGED:
+        return any(path in workflow_files for path in scope.changed)
+    return False
+
+
+def set_touches_sibling(resolved_set_json):
+    """Whether `hub-ci-peppy`'s `set` output includes a non-default branch in peppy or a sibling hub."""
+    if not resolved_set_json or not resolved_set_json.strip():
+        return False
+    try:
+        data = json.loads(resolved_set_json)
+    except ValueError:
+        return False
+    peppy = data.get("peppy") or {}
+    if peppy.get("ref") not in (None, "dev"):
+        return True
+    for hub_name, entry in (data.get("hubs") or {}).items():
+        if hub_name == "launchers-hub":
+            continue
+        if isinstance(entry, dict) and entry.get("ref") not in (None, "main", "checkout"):
+            return True
+    return False
+
+
+def command_scope(root, changed_files, base_root, scope_path):
+    """Write the scope of a change to `scope_path`, the run summary and the
+    step outputs: `any`, whether anything is planned, and `workflow_e2e`.
+    `base_root` holds the base tree of a pull request, `None` outside one."""
     launcher_files = set()
     for launcher in read_inventory(root):
         launcher_files |= launcher.files
     if base_root is not None:
         for launcher in read_base_inventory(base_root):
             launcher_files |= launcher.files
-    scope = classify_scope(read_changed_files(changed_files_path), launcher_files)
+    scope = classify_scope(changed_files, launcher_files)
     write_scope(scope, scope_path)
 
     headline = f"{SCOPE_HEADLINES[scope.kind]}: {scope.reason}."
     print(headline)
     append_to_env_file("GITHUB_STEP_SUMMARY", f"\n{headline}\n")
     planned = "false" if scope.kind is ScopeKind.NOTHING else "true"
-    append_to_env_file("GITHUB_OUTPUT", f"any={planned}\n")
+    workflow_e2e = "true" if workflow_e2e_needed(scope, workflow_launcher_files(root, base_root)) else "false"
+    append_to_env_file("GITHUB_OUTPUT", f"any={planned}\nworkflow_e2e={workflow_e2e}\n")
 
 
 def append_to_env_file(variable, text):
@@ -2669,8 +2798,12 @@ def main():
         "scope", help="decide what a change can reach, from the files it touches"
     )
     scope_parser.add_argument("--root", default=".")
-    scope_parser.add_argument("--changed-files", help="the pull request's changed files, one per line")
-    scope_parser.add_argument("--base-root", help="the tree the pull request branched from")
+    scope_parser.add_argument(
+        "--base-sha", default="", help="the base commit of the pull request, empty outside one"
+    )
+    scope_parser.add_argument(
+        "--base-root", required=True, help="where to extract the tree the pull request branched from"
+    )
     scope_parser.add_argument("--scope", required=True, help="where to write the decision")
 
     plan_parser = subcommands.add_parser(
@@ -2694,7 +2827,9 @@ def main():
         if args.command == "enumerate":
             command_enumerate(args.root)
         elif args.command == "scope":
-            command_scope(args.root, args.changed_files, args.base_root, args.scope)
+            changed_files = read_pull_request(args.base_sha, args.base_root)
+            base_root = args.base_root if changed_files is not None else None
+            command_scope(args.root, changed_files, base_root, args.scope)
         elif args.command == "plan":
             command_plan(args.root, args.scope, args.base_root, args.skips, args.plan)
         else:

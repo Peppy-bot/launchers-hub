@@ -68,9 +68,10 @@
             // updates on a turn alone each update_min_a, 0.2 rad
             // (nav2_amcl/src/amcl_node.cpp:662-664,
             // nav2_bringup/params/nav2_params.yaml:35). As measured for
-            // ROBOTCTRL-65 over the pi turns in place of the botshare base in
-            // Waldo, the heading's error during a turn stays within 0.032 rad
-            // with true and reaches 0.20 rad with false.
+            // ROBOTCTRL-65 over the pi turns in place of botshare_base, the
+            // OpenAMRobot 2.0 base without the lift and the arms, in Waldo,
+            // the heading's error during a turn stays within 0.032 rad with
+            // true and reaches 0.20 rad with false.
             localization: {
               scan_buffer_size: 3, loop_match_minimum_chain_size: 3, check_min_dist_and_heading_precisely: true,
             },

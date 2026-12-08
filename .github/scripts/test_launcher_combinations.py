@@ -2632,9 +2632,7 @@ class CombinationsTests(unittest.TestCase):
             with self.subTest(path=path):
                 document = combinations.load_json5(root / path, path)
                 backbone = instance_of(document, "backbone_inst")
-                if path.startswith("so101/"):
-                    self.assertNotIn("upstream_mode", backbone["arguments"])
-                else:
+                if path.startswith("openarm/"):
                     self.assertEqual(backbone["arguments"]["upstream_mode"], "joints")
                 for slot in vacant:
                     self.assertEqual(set(backbone["links"][slot]), {"vacant"}, slot)

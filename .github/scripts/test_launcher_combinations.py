@@ -1450,16 +1450,19 @@ class CombinationsTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[2]
         # The robot's own fragment declares the pairs, by side, under the
         # headset and robot_commander=none, a base's under navigator=none as
-        # well; the headset leads an arm in pose mode, and a base on
-        # drive_link.
-        pairs = {
-            "openarm": {"leader_left_arm_pose": "headset_inst/left_arm",
-                        "leader_right_arm_pose": "headset_inst/right_arm",
-                        "leader_left_gripper": "headset_inst/left_gripper",
-                        "leader_right_gripper": "headset_inst/right_gripper"},
-            "so101": {"leader_pose": "headset_inst/right_arm",
-                      "leader_gripper": "headset_inst/right_gripper"},
-            BASE_FAMILY: {"leader_base": "headset_inst/base"},
+        # well. The OpenArm's backbone adds the headset to its pose and
+        # gripper sockets, which take any number of leaders, and follows one
+        # leader at a time on them; the headset leads an SO-101's arm in pose
+        # mode, and a base on drive_link.
+        pairings = {
+            "openarm": {"add_links": {"leader_left_arm_pose": ["headset_inst/left_arm"],
+                                      "leader_right_arm_pose": ["headset_inst/right_arm"],
+                                      "leader_left_gripper": ["headset_inst/left_gripper"],
+                                      "leader_right_gripper": ["headset_inst/right_gripper"]}},
+            "so101": {"set_arguments": {"upstream_mode": "pose"},
+                      "set_links": {"leader_pose": "headset_inst/right_arm",
+                                    "leader_gripper": "headset_inst/right_gripper"}},
+            BASE_FAMILY: {"set_links": {"leader_base": "headset_inst/base"}},
         }
         for robot in ROBOT_FILES:
             with self.subTest(robot=robot):
@@ -1467,9 +1470,8 @@ class CombinationsTests(unittest.TestCase):
                 document = combinations.load_json5(root / path, path)
                 leads = HEADSET_LEADS_A_BASE if family_of(robot) == BASE_FAMILY else HEADSET_LEADS
                 led, = [a for a in document["adjustments"] if a.get("when") == leads]
-                pose_mode = {"set_arguments": {"upstream_mode": "pose"}} if family_of(robot) != BASE_FAMILY else {}
-                self.assertEqual(led, {"target": "backbone_inst", "when": leads, **pose_mode,
-                                       "set_links": pairs[family_of(robot)]})
+                self.assertEqual(led, {"target": "backbone_inst", "when": leads,
+                                       **pairings[family_of(robot)]})
         # The launcher binds the robot's postures, robot_stop and recorder
         # into the headset under the same guard, so its buttons reach the
         # robot it drives and a squeeze stops the moves in flight on it; a
@@ -2608,31 +2610,39 @@ class CombinationsTests(unittest.TestCase):
     def test_the_robot_file_releases_the_sockets_the_selected_leader_drives(self):
         root = Path(__file__).resolve().parents[2]
         # No leader streams by default: the backbone comes up with every
-        # upstream socket vacant, and the robot releases the sockets the
-        # selected leader drives, the panel and the KER the joint and gripper
-        # sockets, and the panel supplies the operator's governor toggle. The
-        # stack's headset leads a robot with no commander of its own, whose
-        # backbone pairs its pose and gripper sockets into it in pose mode
+        # single-leader upstream socket vacant, and the robot releases the
+        # sockets the selected leader drives, the panel and the KER the joint
+        # sockets (and the SO-101's the gripper socket), and the panel
+        # supplies the operator's governor toggle. The OpenArm's pose and
+        # gripper sockets take any number of leaders, so its backbone names
+        # none and the panel, the KER and the stack's headset each pair into
+        # them; it follows one leader at a time. The SO-101's backbone follows
+        # the kind its upstream_mode names. The stack's headset leads a robot
+        # with no commander of its own
         # (`test_every_robot_with_no_commander_of_its_own_pairs_into_the_stacks_headset`).
-        openarm_sockets = ["leader_left_arm", "leader_right_arm", "leader_left_gripper", "leader_right_gripper"]
-        for path, vacant, releases in [
-            ("openarm/fragments/openarm.json5",
-             openarm_sockets + ["collision_ctrl", "leader_left_arm_pose", "leader_right_arm_pose"],
-             {"web_commander": openarm_sockets, "ker_commander": openarm_sockets}),
-            ("openarm/fragments/openarm_sim.json5",
-             openarm_sockets + ["collision_ctrl", "leader_left_arm_pose", "leader_right_arm_pose"],
-             {"web_commander": openarm_sockets, "ker_commander": openarm_sockets}),
-            ("so101/fragments/so101.json5", ["leader_arm", "leader_gripper", "leader_pose"],
-             {"so101_leader": ["leader_arm", "leader_gripper"]}),
-            ("so101/fragments/so101_sim.json5", ["leader_arm", "leader_gripper", "leader_pose"],
-             {"so101_leader": ["leader_arm", "leader_gripper"]}),
+        openarm_joint_sockets = ["leader_left_arm", "leader_right_arm"]
+        openarm_many_leader_sockets = ["leader_left_gripper", "leader_right_gripper",
+                                       "leader_left_arm_pose", "leader_right_arm_pose"]
+        for path, vacant, unnamed, releases, upstream_mode in [
+            ("openarm/fragments/openarm.json5", openarm_joint_sockets + ["collision_ctrl"],
+             openarm_many_leader_sockets,
+             {"web_commander": openarm_joint_sockets, "ker_commander": openarm_joint_sockets}, None),
+            ("openarm/fragments/openarm_sim.json5", openarm_joint_sockets + ["collision_ctrl"],
+             openarm_many_leader_sockets,
+             {"web_commander": openarm_joint_sockets, "ker_commander": openarm_joint_sockets}, None),
+            ("so101/fragments/so101.json5", ["leader_arm", "leader_gripper", "leader_pose"], [],
+             {"so101_leader": ["leader_arm", "leader_gripper"]}, "joints"),
+            ("so101/fragments/so101_sim.json5", ["leader_arm", "leader_gripper", "leader_pose"], [],
+             {"so101_leader": ["leader_arm", "leader_gripper"]}, "joints"),
         ]:
             with self.subTest(path=path):
                 document = combinations.load_json5(root / path, path)
                 backbone = instance_of(document, "backbone_inst")
-                self.assertEqual(backbone["arguments"]["upstream_mode"], "joints")
+                self.assertEqual(backbone["arguments"].get("upstream_mode"), upstream_mode)
                 for slot in vacant:
                     self.assertEqual(set(backbone["links"][slot]), {"vacant"}, slot)
+                for slot in unnamed:
+                    self.assertNotIn(slot, backbone["links"])
                 for leader, sockets in releases.items():
                     released, = [a for a in document["adjustments"]
                                  if a["target"] == "backbone_inst"

@@ -127,7 +127,7 @@ peppy stack join openarm:delta --with openarm_v2,web_commander,ai_brain_vla
 peppy stack join openarm:echo --with openarm_v2,ker_commander
 ```
 
-The default web commander streams joint setpoints. `robot_commander=none` gives the robot no commander of its own. If the stack runs the headset, the headset drives the robot, streaming end-effector poses to the backbone in pose mode; otherwise only actions move it. The `robot_commander` axis declares `role: "robot_commander"`, so the fleet listing gives the option of each copy as the robot commander of that robot: the browser panel or the KER drives its robot outside the leases and the halt of the stack. The headset is not a robot commander. The headset drives one robot at a time: the one chosen on its page or, until one is chosen, the first robot that paired, which it keeps until that robot leaves. MCP drives the robot by name, under any commander, on the stack's `robot_control:v1` endpoint, the robots' own surface, where every call names its robot: the robot's identity, the backbone's discrete motion actions, its limb state and collision readout, where it carries its sensors and where its frames stand, where its design lets it work, on a physical robot its drivers' motor health and alerts as resources, and the cameras of the copy's rig, their latest frames and the chest's depth as resources and their stream info, exposure, gain and white balance as tools.
+The default web commander streams joint setpoints. `robot_commander=none` gives the robot no commander of its own. If the stack runs the headset, the headset drives the robot, streaming end-effector poses to the backbone; otherwise only actions move it. The `robot_commander` axis declares `role: "robot_commander"`, so the fleet listing gives the option of each copy as the robot commander of that robot: the browser panel or the KER drives its robot outside the leases and the halt of the stack. The headset is not a robot commander. The headset drives one robot at a time: the one chosen on its page or, until one is chosen, the first robot that paired, which it keeps until that robot leaves. MCP drives the robot by name, under any commander, on the stack's `robot_control:v1` endpoint, the robots' own surface, where every call names its robot: the robot's identity, the backbone's discrete motion actions, its limb state and collision readout, where it carries its sensors and where its frames stand, where its design lets it work, on a physical robot its drivers' motor health and alerts as resources, and the cameras of the copy's rig, their latest frames and the chest's depth as resources and their stream info, exposure, gain and white balance as tools.
 
 The endpoint is the launcher's `robot_control` axis, deployed by `simulation_mcp`
 and selected with `--with robot_control` on the other launchers. Every robot beside
@@ -367,17 +367,17 @@ stack: `--with robot_control` adds it, with `fleet.halt`, beside the
 robots' endpoint. With or without it, the operator halts the stack with
 `peppy fleet halt`, which ends every lease, the lease of a run among them.
 
-## Who leads, and in which space
+## Who leads
 
-The backbone follows exactly one kind of upstream arm command, named by its required `upstream_mode` argument, and subscribes only that kind of arm slot (gripper and posture slots are read under either mode):
+The backbone follows one leader at a time on its arm, pose and gripper leader sockets: the first leader that streams a well-formed setpoint on any of them holds them all until it has been silent on every one for 0.25 s, and another leader's setpoints are dropped meanwhile. It reads both kinds of arm command, and an arm follows whichever kind its holder streams:
 
-- `"joints"` - `openarm_web_commander` (the browser panel) streams joint setpoints on `joint_link`. The commander every robot fragment deploys. `openarm_ker` (the KER leader) streams them the same way.
-- `"pose"` - the stack's headset, `xr_commander`, streams an end-effector pose per hand on `pose_link`, and the backbone solves it. The robot file selects the mode and pairs the pose and gripper sockets into the headset's slots when the stack runs the headset and the copy's `robot_commander` is `none`.
-- Nobody streams - `robot_commander=none` with no headset in the stack: discrete actions alone drive the backbone, the whole-robot posture moves and the per-limb arm and gripper moves the `robot_control` endpoint exposes as tools and the brain sends. `upstream_mode` stays `"joints"`, all six leader sockets keep their vacancies, and the governor keeps its launch-time band, enable, and EE-speed cap for the whole session, as under the headset.
+- Joints - `openarm_web_commander` (the browser panel) streams joint setpoints on `joint_link`. The commander every robot fragment deploys. `openarm_ker` (the KER leader) streams them the same way.
+- Poses - the stack's headset, `xr_commander`, streams an end-effector pose per hand on `pose_link`, and the backbone solves it. The robot file adds the headset's slots to the pose and gripper sockets by side when the stack runs the headset and the copy's `robot_commander` is `none`.
+- Nobody streams - `robot_commander=none` with no headset in the stack: discrete actions alone drive the backbone, the whole-robot posture moves and the per-limb arm and gripper moves the `robot_control` endpoint exposes as tools and the brain sends. The joint sockets keep their vacancies, the pose and gripper sockets hold no leader, and the governor keeps its launch-time band, enable, and EE-speed cap for the whole session, as under the headset.
 
-The backbone comes up with every leader socket vacant and `governor_control` unproduced; the robot file releases the sockets the selected leader drives (the panel and the KER the four joint sockets, the panel binding `governor_control` too), and under the stack's headset with `robot_commander` `none` switches the backbone to pose mode and pairs the pose and gripper sockets into the headset's slots by side.
+The backbone comes up with its two joint sockets vacant, its pose and gripper sockets, which take any number of leaders, holding none, and `governor_control` unproduced. The robot file releases the joint sockets for the selected commander, the panel or the KER, which pairs into them and into the gripper sockets from its own fragment, the panel binding `governor_control` too; under the stack's headset with `robot_commander` `none` it adds the headset's slots to the pose and gripper sockets by side.
 
-One or the other, never both: a backbone reading two command authorities for one arm is not a state the mode can express. An arm slot of the kind the mode does *not* name would never be read, so linking one refuses the launch, naming every offending slot.
+Each pairing stays one leader to one follower: the backbone relays each pair's states to that pair's leader, so every leader paired into a socket sees the limb, whichever leader holds it.
 
 A copy the headset leads and a `ker_commander` copy run without `openarm_web_commander` entirely. `governor_control` is an optional backbone feature, since not every leader can produce it (`xr_commander` is robot-agnostic and the KER produces only motion, so neither ever will): with no producer bound, the governor runs on the backbone's launch-time band, enable, and EE-speed cap for the whole session. To retune, edit the backbone arguments and relaunch, or use the panel.
 
@@ -537,12 +537,12 @@ Squeeze a trigger down to a fifth open, near shut: engagement is per arm, and th
 
 **The headset is connected but neither arm moves** Hold a grip button: it is
 the deadman, per hand, and with it released the node publishes nothing at
-all so the arms hold. If holding it does nothing, check the backbone's
-startup log line for which upstream mode it is following: a `"joints"`
-backbone reads only the panel's joint slots and a `"pose"` backbone only the
-headset's pose slots. A leader wired to the off-mode slots never reaches
-launch, so what remains is a leader that is publishing nothing: check the
-headset link and the grip in the node's status panel, which `physical.json5`
-turns on. The headset drives one robot at a time: a paired robot moves only
+all so the arms hold. If holding it does nothing, another leader may hold
+the robot: the backbone follows one leader at a time, and while it drops
+another leader's setpoints it logs one of them a second on each stream
+(`upstream pose_setpoints: dropping left_arm message of <core node>/<instance>
+while another leader holds the robot`). Stop that leader's stream and the headset takes the robot 0.25 s
+later. Otherwise the headset is publishing nothing: check the headset link
+and the grip in the node's status panel, which `physical.json5` turns on. The headset drives one robot at a time: a paired robot moves only
 while it is the robot chosen on the headset's page (or, until one is chosen,
 the first robot that paired, which it keeps until that robot leaves).

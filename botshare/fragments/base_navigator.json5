@@ -87,6 +87,10 @@
             // this to the goal, with no pose in collision, is kept, and no plan
             // replaces it.
             near_goal_distance_m: 4.0,
+            // The same IsGoalNearby's max_robot_pose_search_dist (:23 and :22):
+            // how far along the path, from the pose it found before, the search
+            // for the path's pose nearest the base reaches.
+            near_goal_search_distance_m: 1.5,
             // The default through-poses tree (nav2_bt_navigator behavior_trees/
             // navigate_through_poses_w_replanning_and_recovery.xml):
             // RemovePassedGoals' radius (:27) and the RateController of its
@@ -106,6 +110,11 @@
             // node searches the path for the robot's pose up to half the
             // grid's side, as :63-64 and :99-105 derive it.
             prune_distance_m: 2.0,
+            // The navigators' search_window (nav2_bt_navigator
+            // src/navigators/navigate_through_poses.cpp:49 and
+            // navigate_to_pose.cpp:45): how far along the path the feedback's
+            // search for the segment nearest the base reaches.
+            feedback_search_window_m: 2.0,
             // Regulated pure pursuit: nav2_regulated_pure_pursuit_controller
             // src/parameter_handler.cpp, by line: 62-63, 58-59, 60-61, 64-65,
             // 104-105, 110-111, 68-69, 70-71, 94-95, 96-97, 88-89, 90-91 and

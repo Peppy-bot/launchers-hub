@@ -539,10 +539,12 @@ Squeeze a trigger down to a fifth open, near shut: engagement is per arm, and th
 the deadman, per hand, and with it released the node publishes nothing at
 all so the arms hold. If holding it does nothing, another leader may hold
 the robot: the backbone follows one leader at a time, and while it drops
-another leader's setpoints it logs one of them a second on each stream
-(`upstream pose_setpoints: dropping left_arm message of <core node>/<instance>
-while another leader holds the robot`). Stop that leader's stream and the headset takes the robot 0.25 s
-later. Otherwise the headset is publishing nothing: check the headset link
-and the grip in the node's status panel, which `physical.json5` turns on. The headset drives one robot at a time: a paired robot moves only
-while it is the robot chosen on the headset's page (or, until one is chosen,
-the first robot that paired, which it keeps until that robot leaves).
+another leader's setpoints it logs at most one of them a second on each
+stream and arm (`upstream pose_setpoints: dropping left_arm message of
+<core node>/<instance> while another leader holds the robot`). Stop that
+leader's stream and the headset takes the robot 0.25 s later. Otherwise the
+headset is publishing nothing: check the headset link and the grip in the
+node's status panel, which `physical.json5` turns on. The headset drives one
+robot at a time: a paired robot moves only while it is the robot chosen on
+the headset's page (or, until one is chosen, the first robot that paired,
+which it keeps until that robot leaves).

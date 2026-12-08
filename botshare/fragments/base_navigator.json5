@@ -103,6 +103,12 @@
             // The controller server's failure_tolerance (nav2_controller
             // src/parameter_handler.cpp:44).
             failure_tolerance_s: 0.0,
+            // The controller server's search_window (nav2_controller
+            // src/parameter_handler.cpp:52): how far along the path a
+            // follow_path's feedback searches for the segment nearest the base,
+            // as the server reads FollowPath's remaining_path_length
+            // (src/controller_server.cpp:810-843).
+            search_window_m: 2.0,
             // The goal checker's path_length_tolerance (nav2_controller
             // plugins/simple_goal_checker.cpp:56).
             path_length_tolerance_m: 1.0,
@@ -112,8 +118,8 @@
             prune_distance_m: 2.0,
             // The navigators' search_window (nav2_bt_navigator
             // src/navigators/navigate_through_poses.cpp:49 and
-            // navigate_to_pose.cpp:45): how far along the path the feedback's
-            // search for the segment nearest the base reaches.
+            // navigate_to_pose.cpp:45): how far along the path a navigation's
+            // feedback searches for the segment nearest the base.
             feedback_search_window_m: 2.0,
             // Regulated pure pursuit: nav2_regulated_pure_pursuit_controller
             // src/parameter_handler.cpp, by line: 62-63, 58-59, 60-61, 64-65,

@@ -71,11 +71,14 @@
             inflation_radius_m: 0.55,
             cost_scaling_factor: 10.0,
             // Smac 2D: nav2_smac_planner include/nav2_smac_planner/
-            // smac_planner_2d_impl.hpp:76-77, 80 and 85-86; its smoother,
-            // types.hpp:82-87.
+            // smac_planner_2d_impl.hpp:76-77, 80, 83-84 and 85-86; its
+            // smoother, types.hpp:82-87. terminal_checking_interval is how
+            // many iterations a search runs between two reads of its plan's
+            // cancel (a_star_impl.hpp:386-387).
             planner: {
               cost_travel_multiplier: 1.0,
               max_iterations: 1000000,
+              terminal_checking_interval: 5000,
               use_final_approach_orientation: false,
               smoother: { tolerance_m: 1e-10, max_iterations: 1000, w_data: 0.2, w_smooth: 0.3, refinements: 2 },
             },

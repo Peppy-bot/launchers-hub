@@ -2560,11 +2560,20 @@ class CombinationsTests(unittest.TestCase):
 
     def test_isaac_slows_the_simulated_backbones_state_rate(self):
         root = Path(__file__).resolve().parents[2]
-        # Isaac publishes measured state once per rendered frame.
-        for robot in ["openarm_sim"]:
-            document = combinations.load_json5(root / ROBOT_FILES[robot], robot)
-            self.assertIn({"target": "backbone_inst", "when": {"simulation": "isaac_sim"},
-                           "set_arguments": {"follower_state_rate_hz": 60}}, document["adjustments"])
+        # Isaac publishes measured state once per rendered frame, so the
+        # rate follows the camera rig, whose renders set how fast Isaac
+        # steps: one rule for each engine and rig, so one rule at most
+        # writes the rate of a launch.
+        document = combinations.load_json5(root / ROBOT_FILES["openarm_sim"], "openarm_sim")
+        rates = [(entry["when"], entry["set_arguments"]["follower_state_rate_hz"])
+                 for entry in document["adjustments"]
+                 if entry["target"] == "backbone_inst"
+                 and "follower_state_rate_hz" in entry.get("set_arguments", {})]
+        self.assertEqual(rates, [
+            ({"simulation": "isaac_sim", "camera_rig": "none"}, 60),
+            ({"simulation": "isaac_sim", "camera_rig": "cameras_sim"}, 15),
+            ({"simulation": "waldo"}, 8),
+        ])
 
     def test_the_so101_runs_on_actions_alone_under_none(self):
         root = Path(__file__).resolve().parents[2]

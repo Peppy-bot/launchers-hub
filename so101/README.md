@@ -4,8 +4,8 @@ Single-arm SO-101 teleop over the `nodes-hub` so101 family, on hardware and
 in a simulation:
 
 ```text
-commander_inst or headset_inst ──(joint or pose)+gripper──▶ backbone_inst ──arm+gripper──▶ follower_inst      (so101)
-commander_inst or headset_inst ──(joint or pose)+gripper──▶ backbone_inst ──arm+gripper──▶ simulation_inst    (so101_sim)
+commander_inst, headset_inst ──joint, pose, gripper──▶ backbone_inst ──arm+gripper──▶ follower_inst      (so101)
+commander_inst, headset_inst ──joint, pose, gripper──▶ backbone_inst ──arm+gripper──▶ simulation_inst    (so101_sim)
 ```
 
 Each SO-101 is one fragment. [so101](fragments/so101.json5) drives the
@@ -44,9 +44,11 @@ The stack's headset is shared with OpenArm through the repository-level
 `teleop/` directory, and leads the SO-101 with its right hand; the
 recorder is the family's,
 [fragments/lerobot_recorder.json5](fragments/lerobot_recorder.json5). "Leader"/"follower"
-name pairing roles here; the SO-101 leader arm is one leader, the headset
-another (see nodes-hub/so101/README.md, Terminology). The fragments'
-axes:
+name pairing roles here; the SO-101 leader arm is one leader, streaming
+joints and openings, the headset another, streaming poses and openings (see
+nodes-hub/so101/README.md, Terminology). The backbone follows one leader at
+a time: the first to stream holds the arm and the gripper until it has been
+silent for 0.25 s. The fragments' axes:
 
 | Axis | `so101` | `so101_sim` | Provides |
 |---|---|---|---|

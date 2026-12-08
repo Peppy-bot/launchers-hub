@@ -57,9 +57,6 @@
         {
           instance_id: "backbone_inst",
           arguments: {
-            // Joint-led by default: the leader_arm pairing is the followed
-            // upstream command (the headset adjustment below selects "pose").
-            upstream_mode: "joints",
             control_rate_hz: 60,
             // The stream's end-effector speed cap. Generous for teleop feel;
             // lower for cautious sessions.
@@ -90,15 +87,14 @@
             // setpoints stream down each pair, measured state streams back.
             arm: "follower_inst",
             gripper: "follower_inst",
-            // No leader streams by default: both sockets and the pose slot
-            // stand vacant, and actions drive the arm. The adjustments below
-            // release the sockets the selected leader drives, and the leader
-            // pairs into them from its own fragment; under the stack's
-            // headset the backbone pairs its pose and gripper sockets into
-            // the headset in pose mode.
+            // No leader streams by default: the joint socket stands vacant,
+            // the pose and gripper sockets hold no leader, and actions drive
+            // the arm. The backbone follows one leader at a time on its
+            // sockets. The adjustments below release the joint socket for the
+            // leader arm, which pairs into it and the gripper socket from its
+            // own fragment, and pair the pose and gripper sockets into the
+            // stack's headset.
             leader_arm: { vacant: "no leader streams joint commands: actions drive the arm" },
-            leader_gripper: { vacant: "no leader streams joint commands: actions drive the gripper" },
-            leader_pose: { vacant: "upstream_mode joints: arm commands arrive on the joint slot" },
           },
         },
       ],
@@ -175,19 +171,18 @@
   ],
 
   adjustments: [
-    // The leader arm streams joint setpoints into both sockets, released
-    // here for it to pair into.
+    // The leader arm streams into the joint socket, released here for it to
+    // pair into, and into the gripper socket, which takes any number of
+    // leaders.
     { target: "backbone_inst", when: { robot_commander: "so101_leader" },
-      unset_links: ["leader_arm", "leader_gripper"] },
+      unset_links: ["leader_arm"] },
     // A robot with no commander of its own is led by the stack's headset's
-    // right hand: the backbone follows the pose slot, paired with the
-    // gripper socket into the headset's right slots; the joint socket stays
-    // vacant.
+    // right hand: the backbone's pose and gripper sockets pair into the
+    // headset's right slots; the joint socket stays vacant.
     {
       target: "backbone_inst",
       when: { teleop: "xr_commander", robot_commander: "none" },
-      set_arguments: { upstream_mode: "pose" },
-      set_links: { leader_pose: "headset_inst/right_arm", leader_gripper: "headset_inst/right_gripper" },
+      add_links: { leader_pose: ["headset_inst/right_arm"], leader_gripper: ["headset_inst/right_gripper"] },
     },
   ],
 }

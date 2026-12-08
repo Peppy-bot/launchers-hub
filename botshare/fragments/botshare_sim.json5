@@ -11,8 +11,9 @@
 // the stack's headset, which leads a base with no commander of its own and
 // no navigator; and base_navigation's goals drive it through its navigator
 // when the navigator axis selects one, the navigator's grid reading the
-// camera and the lidar the robot runs, and its navigations in map running
-// on the room mapper's loaded map when the mapper axis selects one.
+// camera and the lidar the robot runs, and its navigations, followed paths
+// and computed paths in map running on the room mapper's loaded map when
+// the mapper axis selects one.
 //
 // This file writes only the instances it deploys. The launcher's simulation
 // axis supplies simulation_inst, and the launcher that selects this robot

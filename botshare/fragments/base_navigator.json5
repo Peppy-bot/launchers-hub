@@ -1,14 +1,17 @@
-// The simulated base's navigator: it drives the base to a pose around what
-// the rendered camera and the swept lidar see, and turns it in place and
-// drives it straight ahead or back clear of the same, as base_navigation
-// states, leading the base over drive_link. It reads what the base is from
+// The simulated base's navigator: it drives the base to a pose, or through
+// poses in their order, around what the rendered camera and the swept lidar
+// see, follows a path a caller gives, plans the path of a navigation with
+// nothing moved, and turns the base in place and drives it straight ahead or
+// back clear of the same, as base_navigation states, leading the base over
+// drive_link. It reads what the base is from
 // the backbone's base_state, the base's odometry and whether the base follows
 // it from drive_link's drive_states, which sensors the base carries from the
 // initializer's sensor_mounts, odom's tree from the initializer and the
 // backbone, the depth frames and geometry of the rendered camera and the
 // scans of the lidar, and keeps its own grid of them in the base's odometry
-// frame. A navigation to a target in map runs on the room mapper's loaded
-// map, which the room mapper's map_poses place in odom.
+// frame. A navigation to a target in map, a follow_path of a path in map and
+// a compute_path through poses in map run on the room mapper's loaded map,
+// which the room mapper's map_poses place in odom.
 //
 // This file writes only the instance it deploys: the navigator axis of
 // botshare_sim.json5 selects it. That robot file supplies init_inst,
@@ -68,21 +71,34 @@
             inflation_radius_m: 0.55,
             cost_scaling_factor: 10.0,
             // Smac 2D: nav2_smac_planner include/nav2_smac_planner/
-            // smac_planner_2d_impl.hpp:76-77, 80 and 85-86; its smoother,
-            // types.hpp:82-87.
+            // smac_planner_2d_impl.hpp:76-77, 80, 83-84 and 85-86; its
+            // smoother, types.hpp:82-87. terminal_checking_interval is how
+            // many iterations a search runs between two reads of its plan's
+            // cancel (a_star_impl.hpp:386-387).
             planner: {
               cost_travel_multiplier: 1.0,
               max_iterations: 1000000,
+              terminal_checking_interval: 5000,
               use_final_approach_orientation: false,
               smoother: { tolerance_m: 1e-10, max_iterations: 1000, w_data: 0.2, w_smooth: 0.3, refinements: 2 },
             },
-            // The default tree's RateController (nav2_bt_navigator
+            // The default to-pose tree's RateController (nav2_bt_navigator
             // behavior_trees/navigate_to_pose_w_replanning_and_recovery.xml:16).
             replan_rate_hz: 1.0,
-            // The default tree's IsGoalNearby proximity_threshold (the same
-            // tree, :23): a path shorter than this to the goal, with no pose
-            // in collision, is kept, and no plan replaces it.
+            // The default trees' IsGoalNearby proximity_threshold (the to-pose
+            // tree, :23, and the through-poses tree, :22): a path shorter than
+            // this to the goal, with no pose in collision, is kept, and no plan
+            // replaces it.
             near_goal_distance_m: 4.0,
+            // The same IsGoalNearby's max_robot_pose_search_dist (:23 and :22):
+            // how far along the path, from the pose it found before, the search
+            // for the path's pose nearest the base reaches.
+            near_goal_search_distance_m: 1.5,
+            // The default through-poses tree (nav2_bt_navigator behavior_trees/
+            // navigate_through_poses_w_replanning_and_recovery.xml):
+            // RemovePassedGoals' radius (:27) and the RateController of its
+            // plans (:15).
+            through_poses: { passed_radius_m: 0.7, replan_rate_hz: 0.333 },
             // nav2_controller src/parameter_handler.cpp:35, and botshare's
             // controller_frequency (openamrobot_nav2/config/
             // nav2_params.yaml:75).
@@ -90,6 +106,12 @@
             // The controller server's failure_tolerance (nav2_controller
             // src/parameter_handler.cpp:44).
             failure_tolerance_s: 0.0,
+            // The controller server's search_window (nav2_controller
+            // src/parameter_handler.cpp:52): how far along the path a
+            // follow_path's feedback searches for the segment nearest the base,
+            // as the server reads FollowPath's remaining_path_length
+            // (src/controller_server.cpp:798 and :812-843).
+            search_window_m: 2.0,
             // The goal checker's path_length_tolerance (nav2_controller
             // plugins/simple_goal_checker.cpp:56).
             path_length_tolerance_m: 1.0,
@@ -97,6 +119,11 @@
             // node searches the path for the robot's pose up to half the
             // grid's side, as :63-64 and :99-105 derive it.
             prune_distance_m: 2.0,
+            // The navigators' search_window (nav2_bt_navigator
+            // src/navigators/navigate_through_poses.cpp:49 and
+            // navigate_to_pose.cpp:45): how far along the path a navigation's
+            // feedback searches for the segment nearest the base.
+            feedback_search_window_m: 2.0,
             // Regulated pure pursuit: nav2_regulated_pure_pursuit_controller
             // src/parameter_handler.cpp, by line: 62-63, 58-59, 60-61, 64-65,
             // 104-105, 110-111, 68-69, 70-71, 94-95, 96-97, 88-89, 90-91 and

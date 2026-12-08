@@ -2615,8 +2615,9 @@ class CombinationsTests(unittest.TestCase):
         # sockets (and the SO-101's the gripper socket), and the panel
         # supplies the operator's governor toggle. The OpenArm's pose and
         # gripper sockets take any number of leaders, so its backbone names
-        # none and the panel, the KER and the stack's headset each pair into
-        # them; it follows one leader at a time. The SO-101's backbone follows
+        # none: the panel and the KER pair into its gripper sockets, and the
+        # stack's headset into its pose and gripper sockets; it follows one
+        # leader at a time. The SO-101's backbone follows
         # the kind its upstream_mode names. The stack's headset leads a robot
         # with no commander of its own
         # (`test_every_robot_with_no_commander_of_its_own_pairs_into_the_stacks_headset`).

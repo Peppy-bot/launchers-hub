@@ -254,6 +254,15 @@ HEADSET_LEADS = {"stack_commander": "xr_commander", "robot_commander": "none"}
 #: The guard under which the headset leads a base: HEADSET_LEADS, and the
 #: base runs no navigator.
 HEADSET_LEADS_A_BASE = {**HEADSET_LEADS, "navigator": "none"}
+#: The Waldo commander, the stack_commander axis's other option, which leads
+#: from the operator's tracked hands, one instance per launcher that offers it.
+WALDO_COMMANDER = "waldo_commander_inst"
+#: The guard under which the Waldo commander leads an arm robot: the stack
+#: runs it, and the robot runs no commander of its own.
+WALDO_COMMANDER_LEADS = {"stack_commander": "waldo_commander", "robot_commander": "none"}
+#: The launchers that offer the Waldo commander: they stand the arm robots in
+#: Waldo, which tracks the hands.
+WALDO_COMMANDER_LAUNCHERS = ["openarm_simulation.json5", "so101_simulation.json5", "mcp/simulation_mcp.json5"]
 #: The OpenArm's four limb drivers, the arm and gripper instances its fragment
 #: runs: the initializer's limbs, and on a physical robot the drivers that
 #: report per-motor health and operator alerts.
@@ -290,6 +299,12 @@ HEADSET_WIRING = [
      "add_links": {"headsets": [HEADSET]}},
     {"target": HEADSET, "when": {"simulation": "waldo", "stack_commander": "xr_commander"},
      "set_links": {"sensor_streams": "simulation_inst"}},
+]
+#: What every launcher that offers the Waldo commander writes at its top
+#: level for it: Waldo's "Start camera" panel offers the robots it drives.
+WALDO_COMMANDER_WIRING = [
+    {"target": "simulation_inst", "when": {"simulation": "waldo", "stack_commander": "waldo_commander"},
+     "set_links": {"waldo_commander": WALDO_COMMANDER}},
 ]
 #: The router brain of the MCP launcher and of the physical launcher: both
 #: roles on Gemini Robotics-ER, and the two ways to its models as an `any_of`
@@ -370,6 +385,28 @@ def option_file(declaring, option_path):
     root = Path(__file__).resolve().parents[2]
     path = (root / declaring).parent / option_path
     return combinations.load_json5(path, path.relative_to(root).as_posix())
+
+
+def guards_of(document):
+    """Every guard of a launcher fragment: each adjustment's `when`, and each
+    constraint's `when` and the maps of its `requires` and `forbids`."""
+    adjustments = [entry.get("when", {}) for entry in document.get("adjustments", [])]
+    constraints = [guard for rule in document.get("constraints", [])
+                   for guard in [rule.get("when", {}), *rule.get("requires", []), *rule.get("forbids", [])]]
+    return adjustments + constraints
+
+
+def robot_file_guards(robot_path):
+    """Every guard of a robot file and of the fragments its options name, as
+    (file, guard) pairs."""
+    root = Path(__file__).resolve().parents[2]
+    robot = combinations.load_json5(root / robot_path, robot_path)
+    files = [(robot_path, robot)] + [
+        (posixpath.join(posixpath.dirname(robot_path), part), option_file(robot_path, part))
+        for axis in robot.get("components", []) for spec in axis["options"].values()
+        for part in combinations.fragment_parts(spec, robot_path) if isinstance(part, str)
+    ]
+    return [(where, guard) for where, document in files for guard in guards_of(document)]
 
 
 def instance_of(document, instance_id):
@@ -487,7 +524,7 @@ class FragmentInventoryTests(unittest.TestCase):
                                  "so101_sim.json5"}),
             ("botshare/fragments", {"base_navigator.json5", "cameras_sim.json5", "botshare_sim.json5",
                                     "drive_controls.json5", "lidar_sim.json5", "room_mapper.json5"}),
-            ("teleop/fragments", {"xr_commander.json5"}),
+            ("teleop/fragments", {"xr_commander.json5", "waldo_commander.json5"}),
             ("simulation/fragments", {"isaac_sim.json5", "mujoco.json5", "waldo.json5",
                                       "web_scene_commander.json5"}),
             ("mcp/fragments", {"framework_controls.json5", "robot_control.json5", "workflow_control.json5",
@@ -951,11 +988,12 @@ class CombinationsTests(unittest.TestCase):
         )
         self.assertEqual([c for c in physical if c[3]], [])
         # An arm simulation launcher's stack: MuJoCo, Isaac Sim and Waldo with
-        # and without their scene commander (5), the robots' endpoint and the
-        # headset each unfilled or on; each launched with alpha under every
-        # selection of its axes (the v2's, or the SO-101's) and joined by any
-        # simulated arm robot.
-        stacks = (1 + 2 + 2) * 2 * 2
+        # and without their scene commander (5), the robots' endpoint unfilled
+        # or on, and the stack's commander unfilled, the headset or the
+        # Waldo commander; each launched with alpha under every selection of
+        # its axes (the v2's, or the SO-101's) and joined by any simulated arm
+        # robot.
+        stacks = (1 + 2 + 2) * 2 * 3
         alpha_openarm, alpha_so101 = 2 * 3 * 2 * 2 * 3 * 2, 2 * 2 * 2 * 2
         sim = combos("openarm_simulation")
         self.assertEqual(len(sim), stacks * (alpha_openarm + openarm_sim + so101_sim))
@@ -975,6 +1013,10 @@ class CombinationsTests(unittest.TestCase):
         )
         self.assertIn(
             ["combo", "openarm_simulation", "simulation=isaac_sim,stack_commander=xr_commander", "", "openarm_sim", "model=openarm_v2,robot_commander=none,recorder=lerobot_recorder,camera_rig=cameras_sim", "-"],
+            sim,
+        )
+        self.assertIn(
+            ["combo", "openarm_simulation", "simulation=waldo,stack_commander=waldo_commander,alpha.model=openarm_v2,alpha.robot_commander=none,alpha.camera_rig=none", "", "", "", "-"],
             sim,
         )
         references = next(line for line in lines if line.startswith("launcher\topenarm_simulation\t"))
@@ -1071,8 +1113,11 @@ class CombinationsTests(unittest.TestCase):
         robot_control = combos("simulation_mcp")
         self.assertEqual(len(robot_control), stacks * 2 * (1 + 3 + openarm_sim + so101_sim + base_sim))
         self.assertEqual([c for c in robot_control if "workflow_control" in c[2]], [])
-        # A `none` option beside the workflows would double the combinations,
-        # past the most that the planner, and peppy's own check, enumerate.
+        # The planner holds itself to peppy's own ceiling, COMBINATION_CEILING
+        # of daemon-config-internal's compose/check.rs, 16384. The file's
+        # selections number more than half of it, so the workflows have one
+        # option and no `none`.
+        self.assertEqual(combinations.COMBINATION_CEILING, 16384)
         self.assertLessEqual(len(robot_control), combinations.COMBINATION_CEILING)
         self.assertGreater(2 * len(robot_control), combinations.COMBINATION_CEILING)
         stack = "simulation=waldo,robot_control=robot_control,world_control=world_control,stack_commander=xr_commander"
@@ -1490,6 +1535,62 @@ class CombinationsTests(unittest.TestCase):
                                                  "robot_stop": ["backbone_inst"]}}, entries)
                     self.assertIn({"target": HEADSET, "when": {**HEADSET_LEADS, "recorder": "lerobot_recorder"},
                                    "add_links": {"recorder": ["recorder_inst"]}}, entries)
+
+    def test_the_waldo_commander_leads_an_arm_robot_with_no_commander_of_its_own(self):
+        root = Path(__file__).resolve().parents[2]
+        # One Waldo commander per stack, on the simulation's clock, reading
+        # the targets of Waldo's "Start camera" panel; it follows the fleet
+        # listing and holds the leases of the robots it drives, as the
+        # headset does.
+        # Waldo alone tracks hands, so the fragment refuses every other
+        # simulation, saying what to type instead.
+        commander = combinations.load_json5(root / "teleop/fragments/waldo_commander.json5", "waldo_commander")
+        self.assertEqual([(d["source"], [i["instance_id"] for i in d["instances"]]) for d in commander["deployments"]],
+                         [({"name": "waldo_commander", "tag": "v1"}, [WALDO_COMMANDER])])
+        headset = combinations.load_json5(root / "teleop/fragments/xr_commander.json5", "xr_commander")
+        self.assertEqual(instance_of(commander, WALDO_COMMANDER), {
+            "instance_id": WALDO_COMMANDER, "framework": {"clock": "simulation"},
+            "links": {"hand_targets": ["simulation_inst"]},
+            "daemon_scopes": instance_of(headset, HEADSET)["daemon_scopes"]})
+        self.assertNotIn("adjustments", commander)
+        waldo_alone, = commander["constraints"]
+        self.assertEqual((waldo_alone["when"], waldo_alone["requires"]),
+                         ({"stack_commander": "waldo_commander"}, [{"simulation": "waldo"}]))
+        self.assertIn("launch with waldo, or with xr_commander", waldo_alone["reason"])
+        # Waldo's "Start camera" panel reads the robots the commander drives
+        # from its waldo_commander slot, vacant until a launcher that runs
+        # the commander binds it (WALDO_COMMANDER_WIRING).
+        # The fragment stands in every Waldo launcher, so the reason names the
+        # launchers that offer the commander, and the word that runs it.
+        waldo = combinations.load_json5(root / "simulation/fragments/waldo.json5", "waldo")
+        vacancy = instance_of(waldo, "simulation_inst")["links"]["waldo_commander"]
+        self.assertEqual(set(vacancy), {"vacant"})
+        self.assertIn("--with waldo_commander", vacancy["vacant"])
+        offering = {Path(path).stem for path in WALDO_COMMANDER_LAUNCHERS}
+        named = set(re.findall(r"\b\w+_simulation\b|\bsimulation_mcp\b", vacancy["vacant"]))
+        self.assertEqual(named, offering)
+        # The robot's own fragment pairs its pose and gripper sockets into
+        # the Waldo commander's slots in pose mode, under the commander and
+        # robot_commander=none, the slots the headset's entry pairs into.
+        for robot in ["openarm_sim", "so101_sim"]:
+            with self.subTest(robot=robot):
+                document = combinations.load_json5(root / ROBOT_FILES[robot], robot)
+                by_headset, = [a for a in document["adjustments"] if a.get("when") == HEADSET_LEADS]
+                by_commander, = [a for a in document["adjustments"] if a.get("when") == WALDO_COMMANDER_LEADS]
+                self.assertEqual(by_commander, {
+                    **by_headset, "when": WALDO_COMMANDER_LEADS,
+                    "set_links": {socket: slot.replace(f"{HEADSET}/", f"{WALDO_COMMANDER}/")
+                                  for socket, slot in by_headset["set_links"].items()}})
+        # Each launcher that offers the Waldo commander binds the robot_stop
+        # of each arm robot into it under the same guard, the one service it
+        # calls on a robot; a base has no arm for a hand.
+        for path in WALDO_COMMANDER_LAUNCHERS:
+            document = combinations.load_json5(root / path, path)
+            for robot in ROBOT_LAUNCHERS[path]:
+                with self.subTest(path=path, robot=robot):
+                    to_commander = [a for a in robot_option(document, robot)["adjustments"] if a["target"] == WALDO_COMMANDER]
+                    self.assertEqual(to_commander, [] if family_of(robot) == BASE_FAMILY else [
+                        {"target": WALDO_COMMANDER, "when": WALDO_COMMANDER_LEADS, "add_links": {"robot_stop": ["backbone_inst"]}}])
 
     def test_the_brains_tools_are_listed(self):
         root = Path(__file__).resolve().parents[2]
@@ -2028,9 +2129,12 @@ class CombinationsTests(unittest.TestCase):
                 # The stack's headset beside the robots it leads, in every
                 # launcher with robots: deployed by simulation_mcp, with
                 # `none` to switch it off, and `--with xr_commander` on the
-                # others.
+                # others. The Waldo commander is its other option where the
+                # arm robots stand in Waldo.
                 self.assertEqual(axes["stack_commander"]["cardinality"], "one" if deployed else "zero_or_one")
                 commanders = {"xr_commander": f"{prefix}teleop/fragments/xr_commander.json5"}
+                if path in WALDO_COMMANDER_LAUNCHERS:
+                    commanders["waldo_commander"] = f"{prefix}teleop/fragments/waldo_commander.json5"
                 if deployed:
                     commanders["none"] = f"{prefix}common/fragments/none.json5"
                 self.assertEqual(axes["stack_commander"]["options"], commanders)
@@ -2058,6 +2162,7 @@ class CombinationsTests(unittest.TestCase):
                     + ([DIRECTOR_CLOCK] if path in DIRECTOR_ON_THE_SIMULATION_CLOCK else [])
                     + ([DIRECTOR_ALLOWS_THE_LIMBS] if path == "so101_simulation.json5" else [])
                     + HEADSET_WIRING
+                    + (WALDO_COMMANDER_WIRING if path in WALDO_COMMANDER_LAUNCHERS else [])
                 )
                 self.assertEqual(
                     [a for a in document["adjustments"] if "set_daemon_scopes" not in a], expected)
@@ -2649,7 +2754,9 @@ class CombinationsTests(unittest.TestCase):
 
     def test_every_guard_names_an_option_its_axis_declares(self):
         # A guard naming an option its axis lacks is refused when the
-        # launcher loads, so every guard here names a declared option.
+        # launcher loads, so every guard here names a declared option: the
+        # launcher's under each robot option, and the robot file's and its
+        # option fragments' in every launcher that selects the robot.
         root = Path(__file__).resolve().parents[2]
         for path, robots in ROBOT_LAUNCHERS.items():
             launcher = combinations.read_launcher(root, path)
@@ -2658,9 +2765,10 @@ class CombinationsTests(unittest.TestCase):
             document = combinations.load_json5(root / path, path)
             for robot in robots:
                 declared = {**stack, **{axis.name: set(axis.options) for axis in robot_axis.nested[robot]}}
-                for entry in robot_option(document, robot)["adjustments"]:
-                    for axis, options in entry.get("when", {}).items():
-                        with self.subTest(path=path, robot=robot, target=entry["target"], axis=axis):
+                for where, guard in [(path, entry.get("when", {})) for entry in robot_option(document, robot)["adjustments"]] \
+                        + robot_file_guards(ROBOT_FILES[robot]):
+                    for axis, options in guard.items():
+                        with self.subTest(path=path, robot=robot, where=where, axis=axis):
                             self.assertIn(axis, declared)
                             named = {options} if isinstance(options, str) else set(options)
                             self.assertLessEqual(named, declared[axis])
@@ -2983,7 +3091,7 @@ class CombinationsTests(unittest.TestCase):
         # The order is the planner's: it renders launch words axis by axis.
         self.assertEqual(list(axes), ["simulation", "robot_control", "workflow_control", "world_control", "stack_commander", "robot"])
         self.assertEqual(axes["stack_commander"]["cardinality"], "one")
-        self.assertEqual(list(axes["stack_commander"]["options"]), ["xr_commander", "none"])
+        self.assertEqual(list(axes["stack_commander"]["options"]), ["xr_commander", "waldo_commander", "none"])
         entries = combinations.option_entries(document, path)
         self.assertEqual(
             {axis: option for axis, option in entries.items() if axis != "robot"},
@@ -3525,8 +3633,10 @@ SO101_SIM = "so101/fragments/so101_sim.json5"
 WALDO = "simulation=waldo"
 WALDO_MCP = "simulation=waldo,robot_control=robot_control"
 WALDO_HEADSET = "simulation=waldo,stack_commander=xr_commander"
-#: The stack's headset, as its fragment deploys it.
+WALDO_WALDO_COMMANDER = "simulation=waldo,stack_commander=waldo_commander"
+#: The stack's commanders, as their fragments deploy them.
 HEADSET_FRAGMENT = "teleop/fragments/xr_commander.json5"
+WALDO_COMMANDER_FRAGMENT = "teleop/fragments/waldo_commander.json5"
 
 
 def fragment_deployments(path, copy=None):
@@ -3678,16 +3788,21 @@ class SimulatedSo101Tests(unittest.TestCase):
                 launch = combinations.Launch.of(candidate, resolution, ())
                 self.assertEqual(launch.join_instances, ["bravo_backbone_inst", "bravo_init_inst", "bravo_transforms_inst"])
 
-    def test_a_leader_arm_is_skipped_as_hardware_the_runner_lacks_and_a_headset_launches(self):
+    def test_a_leader_arm_is_skipped_as_hardware_the_runner_lacks_and_each_stack_commander_launches(self):
         answer = so101_stack("waldo", so101_copy("bravo", robot_commander="so101_leader"))
         _, resolution = self.resolved(answer, WALDO, "so101_sim", "robot_commander=so101_leader")
         self.assertIs(resolution.verdict, combinations.Verdict.SKIPPED)
         self.assertEqual(resolution.detail, f"deploys so101_leader: {self.skips['so101_leader']}")
         # The stack's headset serves its page and streams nothing until a
-        # headset holds a grip, so the runner launches it like any node.
-        answer = so101_stack("waldo", fragment_deployments(HEADSET_FRAGMENT), so101_copy("bravo"))
-        _, resolution = self.resolved(answer, WALDO_HEADSET, "so101_sim")
-        self.assertIs(resolution.verdict, combinations.Verdict.LAUNCH)
+        # headset holds a grip, and the Waldo commander streams nothing until
+        # Waldo's panel tracks a hand, so the runner launches each like any
+        # node.
+        for fragment, stack in [(HEADSET_FRAGMENT, WALDO_HEADSET),
+                                (WALDO_COMMANDER_FRAGMENT, WALDO_WALDO_COMMANDER)]:
+            with self.subTest(fragment=fragment):
+                answer = so101_stack("waldo", fragment_deployments(fragment), so101_copy("bravo"))
+                _, resolution = self.resolved(answer, stack, "so101_sim")
+                self.assertIs(resolution.verdict, combinations.Verdict.LAUNCH)
 
     def test_the_action_only_and_the_endpoint_robots_launch(self):
         answer = so101_stack("waldo", so101_copy("bravo"))

@@ -9,11 +9,13 @@
     "`peppy stack launch so101_simulation --with robot_control,alpha.cameras_sim`: driven over MCP, its wrist camera served.",
     "`peppy stack launch so101_simulation --with robot_control,alpha.motion_planner`: driven over MCP, its paths planned around the objects of its planning scene.",
     "`peppy stack launch so101_simulation --with workflow_control`: workflows run on alpha.",
+    "`peppy stack launch so101_simulation --with waldo_commander`: alpha led by the operator's right hand, tracked on the webcam by Waldo's \"Start camera\" panel.",
     "`peppy stack join openarm_sim:bravo`: an OpenArm v2 beside alpha, with the browser panel.",
     "The robot axis offers the simulated arm robots, the SO-101 and the OpenArm, so an OpenArm joins beside the SO-101; every simulation stands as many robots as the machines can run, of any model, each joined copy bringing its own. The botshare base stands in botshare_simulation and simulation_mcp. A copy named with `--join` is composed as a join, as `stack join` is, and a join cannot turn rendering on: the simulation renders when the copy this launcher lists selects its rig, as the fourth command above does, and `--with cameras_sim` on a join is refused on a launch without one.",
     "`--with robot_control` serves the robots' MCP endpoint, http://127.0.0.1:8900/robot_control/v1/mcp, where every robot is listed and a model drives the SO-101's arm and gripper and sees through its wrist camera, and the framework's, http://127.0.0.1:8903/framework_controls/v1/mcp, where a client halts the stack and adds no robot.",
     "`--with workflow_control` runs the workflow director and its MCP endpoint, http://127.0.0.1:8904/workflow_controls/v1/mcp, where a client checks workflows and runs them on the robots. An SO-101 has no brain, so a workflow moves its arm and its gripper through limb_motion, which the director of this launcher allows.",
-    "`--with xr_commander` runs the stack's headset, which leads the SO-101 with the right hand.",
+    "`--with xr_commander` runs the stack's headset, which leads the SO-101 with the right hand while it runs no commander of its own (robot_commander=none, alpha's default).",
+    "`--with waldo_commander` runs the Waldo commander in the headset's place, under Waldo alone: it leads the SO-101 from the operator's right hand, which Waldo's \"Start camera\" panel tracks on the webcam, while it runs no commander of its own (robot_commander=none, alpha's default).",
   ],
 
   components: [
@@ -39,14 +41,17 @@
         },
       },
     },
-    // The stack's teleoperation headset, selected with `--with
-    // xr_commander`: a robot running no commander of its own pairs into it,
-    // and the headset drives the one chosen on its page.
+    // The stack's commander: the headset, selected with `--with
+    // xr_commander`, or under Waldo the Waldo commander, which leads from the
+    // operator's tracked hands, selected with `--with waldo_commander`. A
+    // robot running no commander of its own pairs into it, and it drives the
+    // robot chosen on the headset's page or on Waldo's "Start camera" panel.
     {
       name: "stack_commander",
       cardinality: "zero_or_one",
       options: {
         xr_commander: "teleop/fragments/xr_commander.json5",
+        waldo_commander: "teleop/fragments/waldo_commander.json5",
       },
     },
     // The workflows, selected with `--with workflow_control`: the workflow
@@ -85,6 +90,12 @@
               add_links: { postures: ["backbone_inst"], robot_stop: ["backbone_inst"] } },
             { target: "headset_inst", when: { stack_commander: "xr_commander", robot_commander: "none", recorder: "lerobot_recorder" },
               add_links: { recorder: ["recorder_inst"] } },
+            // The Waldo commander leads a robot with no commander of its own
+            // the same way: the backbone pairs into it (the robot's
+            // fragment), and as the commander takes the robot's lease it
+            // stops the moves in flight on it through its robot_stop.
+            { target: "waldo_commander_inst", when: { stack_commander: "waldo_commander", robot_commander: "none" },
+              add_links: { robot_stop: ["backbone_inst"] } },
             // The panel streams the live cap the simulated backbone starts on.
             { target: "commander_inst", when: { robot_commander: "web_commander" },
               set_arguments: { max_stream_ee_velocity_m_s: 0.5 } },
@@ -198,6 +209,13 @@
               add_links: { postures: ["backbone_inst"], robot_stop: ["backbone_inst"] } },
             { target: "headset_inst", when: { stack_commander: "xr_commander", robot_commander: "none", recorder: "lerobot_recorder" },
               add_links: { recorder: ["recorder_inst"] } },
+            // The Waldo commander leads a robot with no commander of its own
+            // the same way: the backbone pairs into its right hand's slots
+            // (the robot's fragment), and as the commander takes the robot's
+            // lease it stops the moves in flight on it through its
+            // robot_stop.
+            { target: "waldo_commander_inst", when: { stack_commander: "waldo_commander", robot_commander: "none" },
+              add_links: { robot_stop: ["backbone_inst"] } },
             // The motion planner's tools, listed beside the moves.
             { target: "robot_control_inst", when: { motion_planner: "motion_planner" },
               add_links: { planner: ["planner_inst"] } },
@@ -274,5 +292,9 @@
     // no client holds them.
     { target: "headset_inst", when: { simulation: "waldo", stack_commander: "xr_commander" },
       set_links: { sensor_streams: "simulation_inst" } },
+    // Waldo's "Start camera" panel offers the robots the Waldo commander
+    // drives.
+    { target: "simulation_inst", when: { simulation: "waldo", stack_commander: "waldo_commander" },
+      set_links: { waldo_commander: "waldo_commander_inst" } },
   ],
 }

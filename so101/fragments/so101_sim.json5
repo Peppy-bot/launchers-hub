@@ -9,8 +9,9 @@
 // It comes up with no commander of its own, so it runs on a machine with
 // no SO-101 hardware: a CI runner, a development host, a plain
 // `peppy stack join so101_sim:charlo`, with actions driving the arm and
-// the stack's headset leading it when the launcher runs one. A copy's
-// `with` or a join word selects the leader arm instead.
+// the stack's commander, the headset or the Waldo commander, leading it
+// when the launcher runs one. A copy's `with` or a join word selects the
+// leader arm instead.
 //
 // This file writes only the instances it deploys. The launcher's simulation
 // axis supplies simulation_inst, and the launcher that selects this robot
@@ -44,7 +45,7 @@
           framework: { clock: "simulation" },
           arguments: {
             // Joint-led by default: the leader_arm pairing is the followed
-            // upstream command (the headset adjustment below selects "pose").
+            // upstream command (each stack commander's entry below selects "pose").
             upstream_mode: "joints",
             control_rate_hz: 60,
             // The stream's end-effector speed cap. Generous for teleop feel;
@@ -57,11 +58,12 @@
             lookup_timeout_s: 0.1,
             // Below the 2 s that each caller of the stop waits, robot.stop's
             // deadline_ms on the robots' MCP endpoint (mcp-hub
-            // robot/robot_control.json5) and the headset's call_timeout_s
-            // (nodes-hub xr_commander/src/xr_commander/fleet.py), by 0.5 s
-            // for the call's round trip, as the botshare base's: a stop the
-            // backbone does not answer gives its own error before its
-            // caller's wait runs out.
+            // robot/robot_control.json5), the headset's call_timeout_s
+            // (nodes-hub xr_commander/src/xr_commander/fleet.py) and the
+            // Waldo commander's CALL_TIMEOUT (nodes-hub
+            // waldo_commander/src/fleet.rs), by 0.5 s for the call's round
+            // trip, as the botshare base's: a stop the backbone does not
+            // answer gives its own error before its caller's wait runs out.
             stop_answer_timeout_s: 1.5,
           },
           links: {
@@ -83,8 +85,8 @@
             // stand vacant, and actions drive the arm. The adjustments below
             // release the sockets the selected leader drives, and the leader
             // pairs into them from its own fragment; under the stack's
-            // headset the backbone pairs its pose and gripper sockets into
-            // the headset in pose mode.
+            // commander, the headset or the Waldo commander, the backbone
+            // pairs its pose and gripper sockets into it in pose mode.
             leader_arm: { vacant: "no leader streams joint commands: actions drive the arm" },
             leader_gripper: { vacant: "no leader streams joint commands: actions drive the gripper" },
             leader_pose: { vacant: "upstream_mode joints: arm commands arrive on the joint slot" },
@@ -119,8 +121,9 @@
     // leader arm, outside the leases and the halt of the stack. The role
     // marks the axis, so the fleet listing gives the option of a copy as the
     // robot commander of that robot. None by default: the backbone's
-    // sockets stand vacant and actions drive the arm, or the stack's headset
-    // leads it; `none` gives no robot commander.
+    // sockets stand vacant and actions drive the arm, or the stack's
+    // commander, the headset or the Waldo commander, leads it; `none` gives
+    // no robot commander.
     {
       name: "robot_commander", role: "robot_commander",
       options: {
@@ -184,6 +187,14 @@
       when: { stack_commander: "xr_commander", robot_commander: "none" },
       set_arguments: { upstream_mode: "pose" },
       set_links: { leader_pose: "headset_inst/right_arm", leader_gripper: "headset_inst/right_gripper" },
+    },
+    // Under the Waldo commander it is led the same way, from the
+    // commander's right slots.
+    {
+      target: "backbone_inst",
+      when: { stack_commander: "waldo_commander", robot_commander: "none" },
+      set_arguments: { upstream_mode: "pose" },
+      set_links: { leader_pose: "waldo_commander_inst/right_arm", leader_gripper: "waldo_commander_inst/right_gripper" },
     },
   ],
 }

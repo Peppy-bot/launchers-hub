@@ -93,9 +93,9 @@ Each endpoint comes from an axis of the file that owns what it publishes:
   In `simulation_mcp` the axis has one option, deployed by the file, and no
   `none`: every launch runs the workflows, under Waldo, MuJoCo and Isaac
   Sim alike, with the simulated world's endpoint and without it, so the
-  applier of worlds always finds the director it binds. A second option
-  would double the selections of the launcher, past the 8192 that peppy's
-  check of a launcher enumerates. `physical` deploys the axis with a `none`
+  applier of worlds always finds the director it binds. The launcher's
+  selections number more than half the 16384 that peppy's check of a
+  launcher enumerates. `physical` deploys the axis with a `none`
   option, so `--with workflow_control=none` switches the workflows off, and
   `so101_simulation` turns it on with `--with workflow_control`.
   The fragment deploys the workflow director, `workflow_director_inst`, and

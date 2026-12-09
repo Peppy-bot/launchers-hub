@@ -156,6 +156,23 @@ stack refuses a client's move on it with the failure kind `leased`, naming
 the headset; the headset releases the lease after the last release burst,
 of a hand or of the base, once no posture move of its own runs.
 
+`--with waldo_commander` runs the Waldo commander in the headset's place:
+Waldo's "Start camera" panel tracks each of the operator's hands on the
+webcam, and the commander leads every arm robot that runs no commander of
+its own, an OpenArm's arms and grippers by side and an SO-101's arm and
+gripper with the right hand, the robot chosen on the panel. It shares the
+robots with an MCP client through the robot leases as the headset does: a
+hand's first target for a robot takes its lease and stops the moves in
+flight on it, the stack refuses a client's move on it with `leased` while
+the commander holds it, and the commander releases the lease after the
+release burst of the last hand on it. A botshare base has no arm for a
+hand, so the Waldo commander leads none: it joins with its own commander,
+Waldo's drive controls,
+`peppy stack join botshare_sim:india --with drive_controls`, or at launch
+`--join botshare_sim:india --with india.drive_controls`, and Waldo's page
+drives it with its stick, the arrow keys or a gamepad. The Waldo commander
+runs under Waldo alone; a launch under another simulation is refused.
+
 ### The brain of each OpenArm
 
 Every OpenArm of this launcher runs
@@ -344,6 +361,7 @@ export OPENAI_COMPATIBLE_API_BASE=... OPENAI_COMPATIBLE_API_KEY=...             
 peppy stack launch simulation_mcp                                                  # Waldo and the four endpoints, no robot listed
 peppy stack launch simulation_mcp --join openarm_sim:alpha                         # alpha, an OpenArm v2
 peppy stack launch simulation_mcp --join openarm_sim:alpha --join so101_sim:charlie   # alpha and an SO-101
+peppy stack launch simulation_mcp --with waldo_commander --join openarm_sim:alpha --join so101_sim:charlie   # the same, led by the operator's hands
 peppy stack join openarm_sim:bravo                                                 # a second OpenArm, listed when the join returns
 peppy stack join so101_sim:foxtrot                                                 # another SO-101, with its wrist camera
 peppy stack join openarm_sim:delta --with ai_brain_vla                             # an OpenArm with ai_brain_vla in place of the router brain, which this join builds
@@ -457,7 +475,7 @@ The framework's endpoint of every launcher with robots serves two tools of its `
 
 The scope of the `fleet` target gives `list` and `halt` and not `clear_halt`, so the endpoint serves no `fleet.clear_halt`: an MCP client clears no halt. The operator clears it with `peppy fleet clear-halt`, which starts nothing again: each client takes its leases again.
 
-The halt does not reach a robot commander, the hand teleoperation or the setup calls of the simulation: they do not ask the daemon. The robot commander of a robot is the option of its copy on the axis that declares `role: "robot_commander"`, the `robot_commander` axis of each OpenArm and SO-101: the browser panel, the KER or the leader arm. The leases and the halt are not a safety function: the emergency stop of the robots stays in their certified layers.
+The halt does not reach a robot commander or the setup calls of the simulation: they do not ask the daemon. The robot commander of a robot is the option of its copy on the axis that declares `role: "robot_commander"`, the `robot_commander` axis of each OpenArm and SO-101: the browser panel, the KER or the leader arm. The leases and the halt are not a safety function: the emergency stop of the robots stays in their certified layers.
 
 ### A session
 

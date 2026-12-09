@@ -42,7 +42,7 @@
     // xr_commander`: a robot running no commander of its own pairs into it,
     // and the headset drives the one chosen on its page.
     {
-      name: "teleop",
+      name: "stack_commander",
       cardinality: "zero_or_one",
       options: {
         xr_commander: "teleop/fragments/xr_commander.json5",
@@ -70,9 +70,9 @@
             // the backbone pairs into it (the robot's fragment), the headset's
             // buttons reach the robot's postures and recorder, and a squeeze
             // stops the moves in flight on the robot through its robot_stop.
-            { target: "headset_inst", when: { teleop: "xr_commander", robot_commander: "none" },
+            { target: "headset_inst", when: { stack_commander: "xr_commander", robot_commander: "none" },
               add_links: { postures: ["backbone_inst"], robot_stop: ["backbone_inst"] } },
-            { target: "headset_inst", when: { teleop: "xr_commander", robot_commander: "none", recorder: "lerobot_recorder" },
+            { target: "headset_inst", when: { stack_commander: "xr_commander", robot_commander: "none", recorder: "lerobot_recorder" },
               add_links: { recorder: ["recorder_inst"] } },
             // The panel streams the live cap the simulated backbone starts on.
             { target: "commander_inst", when: { robot_commander: "web_commander" },
@@ -150,7 +150,7 @@
               add_links: { color_cameras: ["wrist_left", "wrist_right"], rgbd_cameras: ["chest"] } },
             // The stack's headset shows the rig in its panels while it leads
             // this robot.
-            { target: "headset_inst", when: { teleop: "xr_commander", robot_commander: "none", camera_rig: "cameras_sim" },
+            { target: "headset_inst", when: { stack_commander: "xr_commander", robot_commander: "none", camera_rig: "cameras_sim" },
               add_links: { color_cameras: ["wrist_left", "wrist_right"], rgbd_cameras: ["chest"] } },
             // Listed on the MCP endpoint with profile and geometry.
             { target: "robot_control_inst", when: { camera_rig: "cameras_sim" },
@@ -183,9 +183,9 @@
             // the headset's buttons reach the robot's postures and recorder,
             // and a squeeze stops the moves in flight on the robot through its
             // robot_stop.
-            { target: "headset_inst", when: { teleop: "xr_commander", robot_commander: "none" },
+            { target: "headset_inst", when: { stack_commander: "xr_commander", robot_commander: "none" },
               add_links: { postures: ["backbone_inst"], robot_stop: ["backbone_inst"] } },
-            { target: "headset_inst", when: { teleop: "xr_commander", robot_commander: "none", recorder: "lerobot_recorder" },
+            { target: "headset_inst", when: { stack_commander: "xr_commander", robot_commander: "none", recorder: "lerobot_recorder" },
               add_links: { recorder: ["recorder_inst"] } },
             // The motion planner's tools, listed beside the moves.
             { target: "robot_control_inst", when: { motion_planner: "motion_planner" },
@@ -206,7 +206,7 @@
               add_links: { color_cameras: ["wrist"] } },
             // The stack's headset shows the rig in its panel while it leads
             // this robot.
-            { target: "headset_inst", when: { teleop: "xr_commander", robot_commander: "none", camera_rig: "cameras_sim" },
+            { target: "headset_inst", when: { stack_commander: "xr_commander", robot_commander: "none", camera_rig: "cameras_sim" },
               add_links: { color_cameras: ["wrist"] } },
             // Listed on the MCP endpoint with profile and geometry.
             { target: "robot_control_inst", when: { camera_rig: "cameras_sim" },
@@ -245,12 +245,12 @@
     // a robot copy runs, and Waldo's headset panel shows it: the link that
     // opens its page in the headset.
     { target: "headset_inst", set_framework: { clock: "simulation" } },
-    { target: "simulation_inst", when: { simulation: "waldo", teleop: "xr_commander" },
+    { target: "simulation_inst", when: { simulation: "waldo", stack_commander: "xr_commander" },
       add_links: { headsets: ["headset_inst"] } },
     // The headset holds the cameras of the robot it drives at their own
     // rate through Waldo's sensor streams, which render them at 1 Hz while
     // no client holds them.
-    { target: "headset_inst", when: { simulation: "waldo", teleop: "xr_commander" },
+    { target: "headset_inst", when: { simulation: "waldo", stack_commander: "xr_commander" },
       set_links: { sensor_streams: "simulation_inst" } },
   ],
 }

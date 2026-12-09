@@ -143,12 +143,13 @@ on itself, which a join cannot, so every robot joined onto it gets its rig;
 a v1 OpenArm, which the simulations render no rig for, joins with `--with
 openarm_v1,camera_rig=none`.
 
-The headset is the file's `teleop` axis; `--with teleop=none` switches it
-off. It drives one robot at a time: the one chosen on its page or, until one
-is chosen, the first robot that paired, which it keeps until that robot
-leaves. Waldo's headset panel shows the page's URL and a **Send to headset**
-button that opens the page in the headset through Meta's Web Launch. An MCP
-client and the headset share the robots through the robot leases. A squeeze
+The headset is the deployed option of the file's `stack_commander` axis;
+`--with stack_commander=none` switches it off. It drives one robot at a
+time: the one chosen on its page or, until one is chosen, the first robot
+that paired, which it keeps until that robot leaves. Waldo's headset panel
+shows the page's URL and a **Send to headset** button that opens the page
+in the headset through Meta's Web Launch. An MCP client and the headset
+share the robots through the robot leases. A squeeze
 takes the lease of the robot and stops the moves in flight on it, so a
 client's move in flight ends cancelled. While the headset holds a robot, the
 stack refuses a client's move on it with the failure kind `leased`, naming
@@ -375,7 +376,7 @@ base: `--with
 web_commander` puts that robot under its own browser panel, which the
 headset does not drive, and `--with web_commander,lerobot_recorder` is the
 browser panel with the recorder filming. `--join openarm_sim:alpha --with
-robot_control=none,teleop=none,alpha.web_commander,alpha.lerobot_recorder`
+robot_control=none,stack_commander=none,alpha.web_commander,alpha.lerobot_recorder`
 on the launch is the world's and the workflows' endpoints alone, alpha
 under the browser panel with the recorder filming its rig:
 `robot_control=none` switches the framework's endpoint off with the

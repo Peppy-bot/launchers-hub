@@ -207,7 +207,7 @@
     // publishes it as a resource and tools, the stack's headset shows it
     // while it leads the base, and the navigator reads it into its grid.
     { when: { camera_rig: "cameras_sim" },
-      requires: [{ robot_control: "robot_control" }, { teleop: "xr_commander", robot_commander: "none", navigator: "none" }, { navigator: "base_navigator" }],
+      requires: [{ robot_control: "robot_control" }, { stack_commander: "xr_commander", robot_commander: "none", navigator: "none" }, { navigator: "base_navigator" }],
       reason: "the camera needs a consumer: launch with robot_control (the MCP endpoint lists the camera), select navigator=base_navigator (the navigator's grid reads it), select robot_commander=none and launch with xr_commander (the headset shows it), or select camera_rig=none" },
     // The lidar's scans need a consumer: the room mapper maps from them, and
     // the navigator's grid reads them.
@@ -241,7 +241,7 @@
       set_links: { leader_base: "simulation_inst/drive_controls" } },
     // A robot with no commander of its own and no navigator is led by the
     // stack's headset: the backbone pairs into the headset's base slot.
-    { target: "backbone_inst", when: { teleop: "xr_commander", robot_commander: "none", navigator: "none" },
+    { target: "backbone_inst", when: { stack_commander: "xr_commander", robot_commander: "none", navigator: "none" },
       set_links: { leader_base: "headset_inst/base" } },
     // The navigator leads the base: the backbone pairs into the
     // navigator's base slot.

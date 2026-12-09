@@ -219,7 +219,7 @@
       requires: [
         { recorder: "lerobot_recorder" },
         { robot_control: "robot_control" },
-        { teleop: "xr_commander", robot_commander: "none" },
+        { stack_commander: "xr_commander", robot_commander: "none" },
         { brain: ["ai_brain_vla", "vlm_router_brain"] },
       ],
       reason: "the camera rig needs a consumer: select lerobot_recorder, ai_brain_vla or vlm_router_brain, or launch with robot_control (the MCP endpoint lists the cameras), or select robot_commander=none and launch with xr_commander (the headset shows them)" },
@@ -227,7 +227,7 @@
     // headset, or the recorder.record_episode tool of the stack's MCP
     // endpoint. The KER leader carries none.
     { when: { recorder: "lerobot_recorder" },
-      requires: [{ robot_commander: "web_commander" }, { teleop: "xr_commander", robot_commander: "none" }, { robot_control: "robot_control" }],
+      requires: [{ robot_commander: "web_commander" }, { stack_commander: "xr_commander", robot_commander: "none" }, { robot_control: "robot_control" }],
       reason: "the recorder needs a trigger: select web_commander (its record button), or select robot_commander=none and launch with xr_commander (the headset's record button), or launch with robot_control (recorder.record_episode on the MCP endpoint)" },
     { when: { robot_commander: "ker_commander" },
       requires: [{ model: "openarm_v2" }],
@@ -264,7 +264,7 @@
     // vacant.
     {
       target: "backbone_inst",
-      when: { teleop: "xr_commander", robot_commander: "none" },
+      when: { stack_commander: "xr_commander", robot_commander: "none" },
       set_arguments: { upstream_mode: "pose" },
       set_links: {
         leader_left_arm_pose: "headset_inst/left_arm",

@@ -5,10 +5,10 @@
 // serves HTTPS on port 4443, once per stack; accept its certificate in the
 // headset browser. Headset access requires a reachable host port.
 //
-// A robot whose robot_commander is none pairs its backbone's sockets into
-// the slots of the parts it has (its own fragment declares the pairs): an
-// arm robot its pose and gripper sockets, a base whose navigator is none
-// too its leader_base socket.
+// An arm robot whose robot_commander is none pairs its arm sockets, its pose
+// and gripper sockets, into the slots of its parts, and a base whose
+// navigator is none pairs its leader_base socket (each robot's own fragment
+// declares the pairs).
 // The launcher binds its postures, robot_stop, recorder, cameras, alerts
 // and motor health here under the option that selects the robot. A launcher
 // with Waldo binds the simulation's sensor streams too, through which the

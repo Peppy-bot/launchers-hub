@@ -251,18 +251,22 @@ HEADSET = "headset_inst"
 #: The guard under which the headset leads a robot: the stack runs one, and
 #: the robot runs no commander of its own.
 HEADSET_LEADS = {"stack_commander": "xr_commander", "robot_commander": "none"}
-#: The guard under which the headset leads a base: HEADSET_LEADS, and the
-#: base runs no navigator.
-HEADSET_LEADS_A_BASE = {**HEADSET_LEADS, "navigator": "none"}
+#: The guard under which the headset leads a base: the stack runs it, and
+#: the base runs no navigator.
+HEADSET_LEADS_A_BASE = {"stack_commander": "xr_commander", "navigator": "none"}
 #: The Waldo commander, the stack_commander axis's other option, which leads
 #: from the operator's tracked hands, one instance per launcher that offers it.
 WALDO_COMMANDER = "waldo_commander_inst"
 #: The guard under which the Waldo commander leads an arm robot: the stack
 #: runs it, and the robot runs no commander of its own.
 WALDO_COMMANDER_LEADS = {"stack_commander": "waldo_commander", "robot_commander": "none"}
-#: The launchers that offer the Waldo commander: they stand the arm robots in
-#: Waldo, which tracks the hands.
-WALDO_COMMANDER_LAUNCHERS = ["openarm_simulation.json5", "so101_simulation.json5", "mcp/simulation_mcp.json5"]
+#: The guard under which the Waldo commander leads a base, from the stick of
+#: Waldo's drive panel: the stack runs it, and the base runs no navigator.
+WALDO_COMMANDER_LEADS_A_BASE = {"stack_commander": "waldo_commander", "navigator": "none"}
+#: The launchers that offer the Waldo commander: they stand their robots in
+#: Waldo, which tracks the hands and holds the stick.
+WALDO_COMMANDER_LAUNCHERS = ["openarm_simulation.json5", "so101_simulation.json5", "botshare_simulation.json5",
+                             "mcp/simulation_mcp.json5"]
 #: The OpenArm's four limb drivers, the arm and gripper instances its fragment
 #: runs: the initializer's limbs, and on a physical robot the drivers that
 #: report per-motor health and operator alerts.
@@ -523,7 +527,7 @@ class FragmentInventoryTests(unittest.TestCase):
                                  "motion_planner.json5", "so101.json5", "so101_leader.json5",
                                  "so101_sim.json5"}),
             ("botshare/fragments", {"base_navigator.json5", "cameras_sim.json5", "botshare_sim.json5",
-                                    "drive_controls.json5", "lidar_sim.json5", "room_mapper.json5"}),
+                                    "lidar_sim.json5", "room_mapper.json5"}),
             ("teleop/fragments", {"xr_commander.json5", "waldo_commander.json5"}),
             ("simulation/fragments", {"isaac_sim.json5", "mujoco.json5", "waldo.json5",
                                       "web_scene_commander.json5"}),
@@ -956,11 +960,10 @@ class CombinationsTests(unittest.TestCase):
         # default, so every join names one.
         openarm, so101 = 2 * 3 * 2 * 2 * 3 * 2, 1 + 2 * 2 * 2 * 2
         openarm_sim, so101_sim = 1 + openarm, 1 + 2 * 2 * 2 * 2
-        # A base has five axes of its own, its commander (none or Waldo's
-        # drive controls), its rig (off or its camera), its navigator (none or
-        # base_navigator), its lidar rig (off or its lidar) and its mapper
-        # (off or the room mapper).
-        base_sim = 1 + 2 * 2 * 2 * 2 * 2
+        # A base has four axes of its own, its rig (off or its camera), its
+        # navigator (none or base_navigator), its lidar rig (off or its
+        # lidar) and its mapper (off or the room mapper).
+        base_sim = 1 + 2 * 2 * 2 * 2
         # The physical launcher: the endpoint and the headset each unfilled
         # or on, and the workflows on, as the file deploys them, or `none`,
         # each bare and joined by any physical robot. The workflows are a
@@ -1050,26 +1053,26 @@ class CombinationsTests(unittest.TestCase):
             so101_launcher,
         )
         # The botshare_simulation launcher: the same simulations with and
-        # without their scene commander, the robots' endpoint and the headset
-        # each unfilled or on; each launched with alpha under every selection
-        # of its commander, its rig, its navigator, its lidar rig and its
-        # mapper, and joined by a base, plain and under every selection of its
-        # axes.
-        base_stacks, alpha_base = (1 + 2 + 2) * 2 * 2, 2 * 2 * 2 * 2 * 2
+        # without their scene commander, the robots' endpoint unfilled or on,
+        # and the stack's commander unfilled, the headset or the Waldo
+        # commander; each launched with alpha under every selection of its
+        # rig, its navigator, its lidar rig and its mapper, and joined by a
+        # base, plain and under every selection of its axes.
+        base_stacks, alpha_base = (1 + 2 + 2) * 2 * 3, 2 * 2 * 2 * 2
         base_launcher = combos("botshare_simulation")
         self.assertEqual(len(base_launcher), base_stacks * (alpha_base + base_sim))
         self.assertIn(["combo", "botshare_simulation", "simulation=waldo", "", "", "", "-"], base_launcher)
         self.assertIn(["combo", "botshare_simulation", "simulation=mujoco", "", "", "", "-"], base_launcher)
         self.assertIn(
-            ["combo", "botshare_simulation", "simulation=waldo,robot_control=robot_control,alpha.robot_commander=none,alpha.camera_rig=cameras_sim,alpha.navigator=none,alpha.lidar_rig=none,alpha.mapper=none", "", "", "", "-"],
+            ["combo", "botshare_simulation", "simulation=waldo,robot_control=robot_control,alpha.camera_rig=cameras_sim,alpha.navigator=none,alpha.lidar_rig=none,alpha.mapper=none", "", "", "", "-"],
             base_launcher,
         )
         self.assertIn(
-            ["combo", "botshare_simulation", "simulation=waldo,alpha.robot_commander=drive_controls,alpha.camera_rig=none,alpha.navigator=none,alpha.lidar_rig=none,alpha.mapper=none", "", "", "", "-"],
+            ["combo", "botshare_simulation", "simulation=waldo,robot_control=robot_control,stack_commander=waldo_commander", "", "", "", "-"],
             base_launcher,
         )
         self.assertIn(
-            ["combo", "botshare_simulation", "simulation=waldo,robot_control=robot_control,alpha.robot_commander=none,alpha.camera_rig=cameras_sim,alpha.navigator=base_navigator,alpha.lidar_rig=none,alpha.mapper=none", "", "", "", "-"],
+            ["combo", "botshare_simulation", "simulation=waldo,robot_control=robot_control,alpha.camera_rig=cameras_sim,alpha.navigator=base_navigator,alpha.lidar_rig=none,alpha.mapper=none", "", "", "", "-"],
             base_launcher,
         )
         self.assertIn(
@@ -1077,23 +1080,23 @@ class CombinationsTests(unittest.TestCase):
             base_launcher,
         )
         self.assertIn(
-            ["combo", "botshare_simulation", "simulation=waldo,robot_control=robot_control", "", "botshare_sim", "robot_commander=none,camera_rig=cameras_sim,navigator=none,lidar_rig=none,mapper=none", "-"],
+            ["combo", "botshare_simulation", "simulation=waldo,robot_control=robot_control", "", "botshare_sim", "camera_rig=cameras_sim,navigator=none,lidar_rig=none,mapper=none", "-"],
             base_launcher,
         )
         self.assertIn(
-            ["combo", "botshare_simulation", "simulation=waldo,robot_control=robot_control", "", "botshare_sim", "robot_commander=none,camera_rig=cameras_sim,navigator=base_navigator,lidar_rig=none,mapper=none", "-"],
+            ["combo", "botshare_simulation", "simulation=waldo,robot_control=robot_control", "", "botshare_sim", "camera_rig=cameras_sim,navigator=base_navigator,lidar_rig=none,mapper=none", "-"],
             base_launcher,
         )
         references = next(line for line in lines if line.startswith("launcher\tbotshare_simulation\t"))
         for reference in [
             "botshare/fragments/botshare_sim.json5",
             "botshare/fragments/cameras_sim.json5",
-            "botshare/fragments/drive_controls.json5",
             "botshare/fragments/base_navigator.json5",
             "mcp/fragments/robot_control.json5",
             "mcp/fragments/framework_controls.json5",
             "simulation/fragments/waldo.json5",
             "teleop/fragments/xr_commander.json5",
+            "teleop/fragments/waldo_commander.json5",
         ]:
             self.assertIn(reference, references)
         self.assertNotIn("mcp/fragments/workflow_control.json5", references)
@@ -1122,6 +1125,13 @@ class CombinationsTests(unittest.TestCase):
         self.assertGreater(2 * len(robot_control), combinations.COMBINATION_CEILING)
         stack = "simulation=waldo,robot_control=robot_control,world_control=world_control,stack_commander=xr_commander"
         self.assertIn(["combo", "simulation_mcp", stack, "", "", "", "-"], robot_control)
+        # The Waldo commander beside a joined base, whose stick leads it.
+        self.assertIn(
+            ["combo", "simulation_mcp",
+             "simulation=waldo,robot_control=robot_control,world_control=world_control,stack_commander=waldo_commander",
+             "", "botshare_sim", "", "-"],
+            robot_control,
+        )
         self.assertIn(["combo", "simulation_mcp", stack, "openarm_sim", "", "", "-"], robot_control)
         self.assertIn(["combo", "simulation_mcp", stack, "so101_sim", "", "", "-"], robot_control)
         self.assertIn(["combo", "simulation_mcp", stack, "botshare_sim", "", "", "-"], robot_control)
@@ -1384,6 +1394,14 @@ class CombinationsTests(unittest.TestCase):
         self.assertIn("hand_teleop", arguments["plugins"].split(","))
         self.assertNotIn("adjustments", waldo)
 
+    def test_waldos_fragment_leaves_the_drive_panel_out_of_its_plugins(self):
+        # Waldo's page shows no drive panel: drive_controls is out of the
+        # fragment's plugins, and listing it there shows the stick's panel.
+        root = Path(__file__).resolve().parents[2]
+        waldo = combinations.load_json5(root / "simulation/fragments/waldo.json5", "waldo")
+        plugins = instance_of(waldo, "simulation_inst")["arguments"]["plugins"].split(",")
+        self.assertNotIn("drive_controls", plugins)
+
     def test_a_launcher_that_sets_a_pinned_waldo_argument_is_caught(self):
         # The guard reads a launcher's top level and its robot options alike,
         # for each argument the Waldo fragment pins.
@@ -1536,7 +1554,7 @@ class CombinationsTests(unittest.TestCase):
                     self.assertIn({"target": HEADSET, "when": {**HEADSET_LEADS, "recorder": "lerobot_recorder"},
                                    "add_links": {"recorder": ["recorder_inst"]}}, entries)
 
-    def test_the_waldo_commander_leads_an_arm_robot_with_no_commander_of_its_own(self):
+    def test_the_waldo_commander_leads_an_arm_robot_with_no_commander_of_its_own_and_a_base_with_no_navigator(self):
         root = Path(__file__).resolve().parents[2]
         # One Waldo commander per stack, on the simulation's clock, reading
         # the targets of Waldo's "Start camera" panel; it follows the fleet
@@ -1550,7 +1568,7 @@ class CombinationsTests(unittest.TestCase):
         headset = combinations.load_json5(root / "teleop/fragments/xr_commander.json5", "xr_commander")
         self.assertEqual(instance_of(commander, WALDO_COMMANDER), {
             "instance_id": WALDO_COMMANDER, "framework": {"clock": "simulation"},
-            "links": {"hand_targets": ["simulation_inst"]},
+            "links": {"hand_targets": ["simulation_inst"], "drive_targets": ["simulation_inst"]},
             "daemon_scopes": instance_of(headset, HEADSET)["daemon_scopes"]})
         self.assertNotIn("adjustments", commander)
         waldo_alone, = commander["constraints"]
@@ -1582,15 +1600,17 @@ class CombinationsTests(unittest.TestCase):
                     "set_links": {socket: slot.replace(f"{HEADSET}/", f"{WALDO_COMMANDER}/")
                                   for socket, slot in by_headset["set_links"].items()}})
         # Each launcher that offers the Waldo commander binds the robot_stop
-        # of each arm robot into it under the same guard, the one service it
-        # calls on a robot; a base has no arm for a hand.
+        # of each robot it leads into it under the same guard, the one
+        # service it calls on a robot: an arm robot's under
+        # robot_commander=none, a base's under navigator=none.
         for path in WALDO_COMMANDER_LAUNCHERS:
             document = combinations.load_json5(root / path, path)
             for robot in ROBOT_LAUNCHERS[path]:
                 with self.subTest(path=path, robot=robot):
                     to_commander = [a for a in robot_option(document, robot)["adjustments"] if a["target"] == WALDO_COMMANDER]
-                    self.assertEqual(to_commander, [] if family_of(robot) == BASE_FAMILY else [
-                        {"target": WALDO_COMMANDER, "when": WALDO_COMMANDER_LEADS, "add_links": {"robot_stop": ["backbone_inst"]}}])
+                    leads = WALDO_COMMANDER_LEADS_A_BASE if family_of(robot) == BASE_FAMILY else WALDO_COMMANDER_LEADS
+                    self.assertEqual(to_commander, [
+                        {"target": WALDO_COMMANDER, "when": leads, "add_links": {"robot_stop": ["backbone_inst"]}}])
 
     def test_the_brains_tools_are_listed(self):
         root = Path(__file__).resolve().parents[2]
@@ -1808,41 +1828,26 @@ class CombinationsTests(unittest.TestCase):
     def test_the_base_pairs_its_one_leader(self):
         root = Path(__file__).resolve().parents[2]
         base = combinations.load_json5(root / ROBOT_FILES["botshare_sim"], "botshare_sim")
-        # drive_link takes one leader per base: the commander axis, the
-        # robot's own and `one`, offers Waldo's drive controls or none, which
-        # leaves the base to its navigator or the stack's headset; the base
-        # starts with none.
-        commander = axis_of(base, "robot_commander")
-        self.assertEqual(commander["role"], "robot_commander")
-        self.assertIsNone(commander.get("cardinality"))
-        self.assertEqual(commander["options"], {"none": "../../common/fragments/none.json5",
-                                                "drive_controls": "drive_controls.json5"})
-        self.assertIn({"robot_commander": "none"}, base["deployments"])
-        self.assertEqual(option_file(ROBOT_FILES["botshare_sim"], "drive_controls.json5"),
-                         {"peppy_schema": "launcher_fragment/v1"})
+        # drive_link takes one leader per base: the stack's commander, the
+        # headset or the Waldo commander, while the base runs no navigator,
+        # else its navigator. The base has no commander axis of its own.
+        self.assertFalse(any(axis["name"] == "robot_commander" for axis in base["components"]))
+        self.assertNotIn({"robot_commander": "none"}, base["deployments"])
         # Each guard pairs the backbone's leader_base into one leader, and no
         # other adjustment touches it.
         leaders = [(a["when"], a["set_links"]["leader_base"]) for a in base["adjustments"]
                    if "leader_base" in a.get("set_links", {})]
-        self.assertEqual(leaders, [({"robot_commander": "drive_controls"}, "simulation_inst/drive_controls"),
-                                   (HEADSET_LEADS_A_BASE, "headset_inst/base"),
+        self.assertEqual(leaders, [(HEADSET_LEADS_A_BASE, "headset_inst/base"),
+                                   (WALDO_COMMANDER_LEADS_A_BASE, "waldo_commander_inst/base"),
                                    ({"navigator": "base_navigator"}, "navigator_inst/base")])
         self.assertFalse(any("leader_base" in a.get("unset_links", []) for a in base["adjustments"]))
-        # The headset does not lead a base whose navigator runs: beside the
-        # headset, the navigator's guard alone holds.
-        beside_the_headset = {**HEADSET_LEADS, "navigator": "base_navigator"}
-        self.assertEqual([leader for when, leader in leaders if guard_holds(when, beside_the_headset)],
-                         ["navigator_inst/base"])
-        # The drive controls are on Waldo's page and lead the base alone:
-        # under another simulation or beside the navigator the launch is
-        # refused, its reason saying what to select.
-        refusal, = [c for c in base["constraints"] if c.get("when") == {"robot_commander": "drive_controls"}]
-        self.assertEqual(refusal["requires"], [{"simulation": "waldo", "navigator": "none"}])
-        beside_the_navigator = {"simulation": "waldo", "robot_commander": "drive_controls", "navigator": "base_navigator"}
-        self.assertFalse(any(guard_holds(alternative, beside_the_navigator) for alternative in refusal["requires"]))
-        self.assertIn("launch with waldo", refusal["reason"])
-        self.assertIn("select navigator=none", refusal["reason"])
-        self.assertIn("select robot_commander=none", refusal["reason"])
+        # No commander leads a base whose navigator runs: beside either
+        # commander, the navigator's guard alone holds.
+        for commander in ["xr_commander", "waldo_commander"]:
+            with self.subTest(commander=commander):
+                beside = {"stack_commander": commander, "navigator": "base_navigator"}
+                self.assertEqual([leader for when, leader in leaders if guard_holds(when, beside)],
+                                 ["navigator_inst/base"])
 
     def test_the_bases_mapper_maps_from_its_lidar_and_publishes_on_its_tree(self):
         root = Path(__file__).resolve().parents[2]
@@ -1922,16 +1927,15 @@ class CombinationsTests(unittest.TestCase):
         self.assertEqual(set(arguments), {"linear_limits", "angular_limits", "smoothing_frequency_hz", "velocity_rolling_window_size",
                                           "rotate_to_heading_min_angle_rad", "min_turn_rate_rad_s", "min_forward_speed_m_s",
                                           "min_backward_speed_m_s", "stop_answer_timeout_s", "lookup_timeout_s"})
-        # Until its commander, its navigator or the headset pairs a leader,
-        # the base's leader_base slot stands vacant, its reason naming all
-        # three.
+        # Until the stack's commander or its navigator pairs a leader, the
+        # base's leader_base slot stands vacant, its reason naming all three.
         leader = instance_of(base, "backbone_inst")["links"]["leader_base"]
         self.assertEqual(set(leader), {"vacant"})
-        self.assertIn("robot_commander=drive_controls", leader["vacant"])
+        self.assertIn("waldo_commander", leader["vacant"])
         self.assertIn("navigator=base_navigator", leader["vacant"])
         self.assertIn("xr_commander", leader["vacant"])
         self.assertEqual([adjustment["when"] for adjustment in base["adjustments"]],
-                         [{"robot_commander": "drive_controls"}, HEADSET_LEADS_A_BASE,
+                         [HEADSET_LEADS_A_BASE, WALDO_COMMANDER_LEADS_A_BASE,
                           {"navigator": "base_navigator"}, {"mapper": "room_mapper"}, {"simulation": "isaac_sim"}])
         # Every launcher lists the camera the rig renders on the MCP endpoint.
         for path, robots in ROBOT_LAUNCHERS.items():
@@ -2540,13 +2544,16 @@ class CombinationsTests(unittest.TestCase):
                 # Each description is one peppy takes.
                 self.assertEqual([description for description in descriptions
                                   if len(description) > SCOPE_DESCRIPTION_MAX_CHARS], [])
-                # Every robot it adds runs no commander of its own: the
-                # endpoint lists its moves, and the stack's headset leads it.
-                # A base it adds runs no navigator either.
+                # Every robot it adds is led by the stack's commander, and
+                # the endpoint lists its moves: an arm robot runs no
+                # commander of its own, and a base, which has no commander
+                # axis, no navigator.
                 setup = entries[entry["option"]]["with"]
-                self.assertEqual(setup["robot_commander"], "none")
                 if family_of(entry["option"]) == BASE_FAMILY:
                     self.assertEqual(setup["navigator"], "none")
+                    self.assertNotIn("robot_commander", setup)
+                else:
+                    self.assertEqual(setup["robot_commander"], "none")
 
     def test_every_robot_offers_none_and_a_rig_with_a_consumer_rule(self):
         root = Path(__file__).resolve().parents[2]
@@ -2558,7 +2565,6 @@ class CombinationsTests(unittest.TestCase):
              ["web_commander", "ker_commander", "none"], "cameras_sim", ["none", "cameras_sim"]),
             ("so101/fragments/so101.json5", ["so101_leader", "none"], "cameras", ["cameras"]),
             ("so101/fragments/so101_sim.json5", ["so101_leader", "none"], "cameras_sim", ["cameras_sim"]),
-            ("botshare/fragments/botshare_sim.json5", ["drive_controls", "none"], "cameras_sim", ["none", "cameras_sim"]),
         ]:
             with self.subTest(path=path):
                 robot = combinations.load_json5(root / path, path)
@@ -2579,23 +2585,32 @@ class CombinationsTests(unittest.TestCase):
                 # that runs one, the robots' endpoint, or the stack's headset
                 # leading the robot.
                 consumer = consumer_rule(robot, rig)
-                base = path.startswith(f"{BASE_FAMILY}/")
-                recorder = [] if base else [{"recorder": "lerobot_recorder"}]
-                requires = recorder + [{"robot_control": "robot_control"}, HEADSET_LEADS_A_BASE if base else HEADSET_LEADS]
+                requires = [{"recorder": "lerobot_recorder"}, {"robot_control": "robot_control"}, HEADSET_LEADS]
                 if path.startswith("openarm/"):
                     # An OpenArm's rig, physical or rendered, also feeds the
                     # brain's camera slot, so there the brain is a consumer
                     # too.
                     requires.append({"brain": BRAINS})
-                if base:
-                    # The base's navigator reads the rendered rig into its
-                    # grid, so there the navigator is a consumer too.
-                    requires.append({"navigator": "base_navigator"})
                 self.assertEqual(consumer["requires"], requires)
                 self.assertIn("launch with robot_control", consumer["reason"])
                 self.assertIn("robot_commander=none and launch with xr_commander", consumer["reason"])
                 if {"brain": BRAINS} in requires:
                     self.assertIn("ai_brain_vla or vlm_router_brain", consumer["reason"])
+        # The base has no commander axis of its own and no role: the stack's
+        # commander or its navigator leads it. Its rendered rig's consumers
+        # are the robots' endpoint, the headset leading it, and its
+        # navigator, whose grid reads the rig.
+        path = "botshare/fragments/botshare_sim.json5"
+        base = combinations.load_json5(root / path, path)
+        axes = {axis["name"]: axis for axis in base["components"]}
+        self.assertNotIn("robot_commander", axes)
+        self.assertEqual({name: axis["role"] for name, axis in axes.items() if "role" in axis}, {})
+        self.assertCountEqual(axes["camera_rig"]["options"], ["none", "cameras_sim"])
+        consumer = consumer_rule(base, "cameras_sim")
+        self.assertEqual(consumer["requires"],
+                         [{"robot_control": "robot_control"}, HEADSET_LEADS_A_BASE, {"navigator": "base_navigator"}])
+        self.assertIn("launch with robot_control", consumer["reason"])
+        self.assertIn("launch with xr_commander", consumer["reason"])
 
     def test_the_rig_is_refused_on_a_v1_first(self):
         root = Path(__file__).resolve().parents[2]
@@ -3112,7 +3127,7 @@ class CombinationsTests(unittest.TestCase):
                       "motion_planner": "motion_planner"}},
             {"robot": "so101_sim", "with": {"robot_commander": "none", "camera_rig": "cameras_sim",
                                             "motion_planner": "motion_planner"}},
-            {"robot": "botshare_sim", "with": {"robot_commander": "none", "camera_rig": "cameras_sim", "navigator": "none",
+            {"robot": "botshare_sim", "with": {"camera_rig": "cameras_sim", "navigator": "none",
                                                "lidar_rig": "lidar_sim", "mapper": "room_mapper"}},
         ])
         launcher = combinations.read_launcher(root, path)

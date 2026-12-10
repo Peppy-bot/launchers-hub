@@ -7,22 +7,21 @@
 // and holds the stick, so the stack runs it under Waldo alone, on the
 // simulation's clock.
 //
-// A robot whose robot_commander is none pairs its backbone's pose and
-// gripper sockets into its slots (its own fragment declares the pairs): an
-// OpenArm by side, an SO-101 into the right hand's; a botshare base that
-// runs no navigator pairs its leader_base socket into the base slot. The
-// launcher binds each
-// robot's robot_stop here under the option that selects the robot, the one
-// service the commander calls on a robot, and Waldo's waldo_commander slot
-// to this instance.
+// An arm robot whose robot_commander is none pairs its arm sockets, its pose
+// and gripper sockets, into its slots: an OpenArm by side, an SO-101 into
+// the right hand's. A base whose navigator is none pairs its leader_base
+// socket into the base slot. Each robot's own fragment declares the pairs. The
+// launcher binds each robot's robot_stop here under the option that selects
+// the robot, the one service the commander calls on a robot, and Waldo's
+// waldo_commander slot to this instance.
 //
 // The commander holds the robot lease of each robot it drives: a hand's
 // first target for a robot, or the stick's first deflection of its base,
 // takes the lease and stops the moves in flight on the robot, and the
 // commander releases the lease once neither the hands nor the stick drive
-// the robot and the last release burst on it ended. Its fleet target follows the fleet listing
-// (changes) and holds the leases (lease); it drives only the robots of the
-// listing.
+// the robot and the last release burst on it ended. Its fleet target
+// follows the fleet listing (changes) and holds the leases (lease); it
+// drives only the robots of the listing.
 {
   peppy_schema: "launcher_fragment/v1",
   deployments: [

@@ -131,9 +131,10 @@ document tells a model to expect.
 the botshare base of `botshare_simulation` beside its robots, the four
 endpoints and the stack's headset deployed and every robot driven over MCP
 and from the headset by default. It lists no robot, so its bare launch is
-Waldo, the headset and the four endpoints alone, and each robot entry states
+Waldo, the headset and the four endpoints alone. Each arm robot entry states
 the rendered rig for every copy of its option and no commander of its own
-(`robot_commander` `none`), so every robot named on the command line, at
+(`robot_commander` `none`), and the base's entry the rendered rig and no
+navigator, so every robot named on the command line, at
 launch with `--join OPTION:NAME` or later with `stack join`, and every robot
 added over MCP, is driven over MCP with its cameras and paired into the
 headset too: `--join openarm_sim:alpha` starts `alpha`, an OpenArm v2, with

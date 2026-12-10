@@ -44,17 +44,20 @@ option, deployed by the file: `simulation_mcp.json5` declares
 the axis adds no combination to the launcher. The
 other launchers declare `robot_control` and `stack_commander` as
 `zero_or_one` axes, and `--with robot_control` and `--with xr_commander`,
-or in the arm simulation launchers `--with waldo_commander`, turn them on;
+or in the launchers whose robots stand in Waldo (`openarm_simulation`,
+`so101_simulation` and `botshare_simulation`) `--with waldo_commander`, turn
+them on;
 `so101_simulation.json5` declares `workflow_control`
 the same way, and `--with workflow_control` turns it on.
 Every launcher that runs robots declares a `robot_control` axis and lists
 each robot on `robot_control_inst` under the option that selects the robot;
 the rig's consumer rule and the recorder's trigger rule name the axis. Each
 also declares a `stack_commander` axis, one commander for the stack, the
-headset or, in the launchers whose arm robots stand in Waldo, the Waldo
-commander, which leads from the operator's tracked hands: every robot whose
-`robot_commander` is `none` pairs into it, and it drives one of them at a
-time.
+headset or, in the launchers whose robots stand in Waldo, the Waldo
+commander, which leads from the operator's tracked hands and from the stick
+of Waldo's drive panel: every arm robot whose `robot_commander` is `none`
+pairs its arms into it, every base whose `navigator` is `none` pairs its
+base, and each hand and the stick drive one of them at a time.
 
 ## Launchers
 
@@ -89,7 +92,7 @@ peppy stack launch so101_simulation --with isaac_sim
 peppy stack launch openarm_simulation --join so101_sim:charlo               # alpha and an SO-101 named at launch
 peppy stack join so101_sim:delta                                            # another SO-101 beside them
 peppy stack launch botshare_simulation                                      # Waldo and one botshare base
-peppy stack launch botshare_simulation --with waldo_commander              # the base driven from the stick of Waldo's drive panel
+peppy stack launch botshare_simulation --with waldo_commander               # the base driven from the stick of Waldo's drive panel
 peppy stack launch botshare_simulation --with isaac_sim,xr_commander        # the base in Isaac Sim, driven from the stack's headset
 peppy stack launch simulation                                               # a simulation with no robot
 peppy stack launch physical                                                 # a new stack with no robot: the workflow director and the workflows' endpoint
@@ -483,10 +486,11 @@ Use a Peppy release whose launchers deploy options (`{ simulation: "waldo" }`
 in `deployments`) and the matching nodes-hub release with the OpenArm nodes' `model`,
 `sim_mujoco`, `sim_isaac`, the backbones whose downstream links carry
 their limbs' names, the `xr_commander` that implements `headset` and the
-`waldo_commander` that implements `drivable_robots` and holds robot leases,
-the Waldo release with the same four pairing slots, the `headsets` slot its
-`headset_teleop` panel reads, the `hand_targets` it implements and the
-`waldo_commander` slot its `hand_teleop` panel reads, and the MCP hub release with
+`waldo_commander` that implements `drivable_robots`, leads the stick of
+Waldo's drive panel and holds robot leases, the Waldo release with the same
+four pairing slots, the `headsets` slot its `headset_teleop` panel reads, the
+`hand_targets` and `drive_targets` it implements and the `waldo_commander`
+slot its `hand_teleop` panel and its drive panel's stick read, and the MCP hub release with
 `robot_control:v1`, with refreshed repository entries for the scene
 commander and Isaac viewer.
 Refresh repository caches after upgrading. Rebuild application nodes with the matching SDK.

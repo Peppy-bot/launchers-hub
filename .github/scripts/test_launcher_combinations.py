@@ -1125,6 +1125,13 @@ class CombinationsTests(unittest.TestCase):
         self.assertGreater(2 * len(robot_control), combinations.COMBINATION_CEILING)
         stack = "simulation=waldo,robot_control=robot_control,world_control=world_control,stack_commander=xr_commander"
         self.assertIn(["combo", "simulation_mcp", stack, "", "", "", "-"], robot_control)
+        # The Waldo commander beside a joined base, whose stick leads it.
+        self.assertIn(
+            ["combo", "simulation_mcp",
+             "simulation=waldo,robot_control=robot_control,world_control=world_control,stack_commander=waldo_commander",
+             "", "botshare_sim", "", "-"],
+            robot_control,
+        )
         self.assertIn(["combo", "simulation_mcp", stack, "openarm_sim", "", "", "-"], robot_control)
         self.assertIn(["combo", "simulation_mcp", stack, "so101_sim", "", "", "-"], robot_control)
         self.assertIn(["combo", "simulation_mcp", stack, "botshare_sim", "", "", "-"], robot_control)
@@ -2550,51 +2557,52 @@ class CombinationsTests(unittest.TestCase):
              ["web_commander", "ker_commander", "none"], "cameras_sim", ["none", "cameras_sim"]),
             ("so101/fragments/so101.json5", ["so101_leader", "none"], "cameras", ["cameras"]),
             ("so101/fragments/so101_sim.json5", ["so101_leader", "none"], "cameras_sim", ["cameras_sim"]),
-            # The base has no commander of its own: the stack's commander
-            # or its navigator leads it.
-            ("botshare/fragments/botshare_sim.json5", None, "cameras_sim", ["none", "cameras_sim"]),
         ]:
             with self.subTest(path=path):
                 robot = combinations.load_json5(root / path, path)
                 axes = {axis["name"]: axis for axis in robot["components"]}
-                roles = {name: axis["role"] for name, axis in axes.items() if "role" in axis}
-                if commanders is None:
-                    self.assertNotIn("robot_commander", axes)
-                    self.assertEqual(roles, {})
-                else:
-                    self.assertCountEqual(axes["robot_commander"]["options"], commanders)
-                    self.assertEqual(axes["robot_commander"]["options"]["none"], none)
-                    # `one`: the headset's guard names `none`, and an
-                    # unfilled axis matches no guard.
-                    self.assertIsNone(axes["robot_commander"].get("cardinality"))
-                    # The axis of the robot commander, which drives the
-                    # robot outside the leases and the halt, carries the
-                    # role, so the fleet listing names it; no other axis
-                    # carries a role.
-                    self.assertEqual(roles, {"robot_commander": "robot_commander"})
+                self.assertCountEqual(axes["robot_commander"]["options"], commanders)
+                self.assertEqual(axes["robot_commander"]["options"]["none"], none)
+                # `one`: the headset's guard names `none`, and an unfilled
+                # axis matches no guard.
+                self.assertIsNone(axes["robot_commander"].get("cardinality"))
+                # The axis of the robot commander, which drives the robot
+                # outside the leases and the halt, carries the role, so the
+                # fleet listing names it; no other axis carries a role.
+                self.assertEqual(
+                    {name: axis["role"] for name, axis in axes.items() if "role" in axis},
+                    {"robot_commander": "robot_commander"})
                 self.assertCountEqual(axes["camera_rig"]["options"], rigs)
                 # The rig's streams need a consumer: the recorder of a robot
                 # that runs one, the robots' endpoint, or the stack's headset
                 # leading the robot.
                 consumer = consumer_rule(robot, rig)
-                base = path.startswith(f"{BASE_FAMILY}/")
-                recorder = [] if base else [{"recorder": "lerobot_recorder"}]
-                requires = recorder + [{"robot_control": "robot_control"}, HEADSET_LEADS_A_BASE if base else HEADSET_LEADS]
+                requires = [{"recorder": "lerobot_recorder"}, {"robot_control": "robot_control"}, HEADSET_LEADS]
                 if path.startswith("openarm/"):
                     # An OpenArm's rig, physical or rendered, also feeds the
                     # brain's camera slot, so there the brain is a consumer
                     # too.
                     requires.append({"brain": BRAINS})
-                if base:
-                    # The base's navigator reads the rendered rig into its
-                    # grid, so there the navigator is a consumer too.
-                    requires.append({"navigator": "base_navigator"})
                 self.assertEqual(consumer["requires"], requires)
                 self.assertIn("launch with robot_control", consumer["reason"])
-                headset_remedy = "launch with xr_commander" if base else "robot_commander=none and launch with xr_commander"
-                self.assertIn(headset_remedy, consumer["reason"])
+                self.assertIn("robot_commander=none and launch with xr_commander", consumer["reason"])
                 if {"brain": BRAINS} in requires:
                     self.assertIn("ai_brain_vla or vlm_router_brain", consumer["reason"])
+        # The base has no commander axis of its own and no role: the stack's
+        # commander or its navigator leads it. Its rendered rig's consumers
+        # are the robots' endpoint, the headset leading it, and its
+        # navigator, whose grid reads the rig.
+        path = "botshare/fragments/botshare_sim.json5"
+        base = combinations.load_json5(root / path, path)
+        axes = {axis["name"]: axis for axis in base["components"]}
+        self.assertNotIn("robot_commander", axes)
+        self.assertEqual({name: axis["role"] for name, axis in axes.items() if "role" in axis}, {})
+        self.assertCountEqual(axes["camera_rig"]["options"], ["none", "cameras_sim"])
+        consumer = consumer_rule(base, "cameras_sim")
+        self.assertEqual(consumer["requires"],
+                         [{"robot_control": "robot_control"}, HEADSET_LEADS_A_BASE, {"navigator": "base_navigator"}])
+        self.assertIn("launch with robot_control", consumer["reason"])
+        self.assertIn("launch with xr_commander", consumer["reason"])
 
     def test_the_rig_is_refused_on_a_v1_first(self):
         root = Path(__file__).resolve().parents[2]

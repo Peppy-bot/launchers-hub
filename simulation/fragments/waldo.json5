@@ -58,9 +58,9 @@
         // the headset; drive_controls is the panel whose stick, arrow keys
         // and gamepad publish the deflection of the chosen base for the
         // bound waldo_commander, which offers the bases it leads and leads
-        // the chosen one on drive_link; object_card shows, at a click or a tap on an object
-        // or a robot in the viewer, a card of what it is and of each
-        // property it has, beside it. Every
+        // the chosen one on drive_link; object_card shows, at a click or a
+        // tap on an object or a robot in the viewer, a card of what it is
+        // and of each property it has, beside it. Every
         // plugin but hand_teleop, headset_teleop and drive_controls needs
         // debug_inspector.
         // A robot's nodes start together with its join, and a robot holds

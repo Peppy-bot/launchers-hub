@@ -2466,8 +2466,9 @@ class CombinationsTests(unittest.TestCase):
                 references = combinations.read_launcher(root, path).references
                 self.assertIn("mcp/fragments/framework_controls.json5", references)
         # Each launcher gives the stack target its scope with one top-level
-        # write: a scope belongs to the stack, so no robot option of any
-        # launcher writes one, since a copy's composition may not. The
+        # write: a copy's composition writes no scope (set_daemon_scopes and
+        # copy entries are refused), so no robot option of any launcher
+        # writes this one. The
         # launchers whose robots join from the command line alone leave the
         # target vacant, with the reason, so their endpoint serves no stack
         # tool.

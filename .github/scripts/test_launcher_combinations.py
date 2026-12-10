@@ -2575,8 +2575,8 @@ class CombinationsTests(unittest.TestCase):
                 # axis matches no guard.
                 self.assertIsNone(axes["robot_commander"].get("cardinality"))
                 # The axis of the robot commander, which drives the robot
-                # outside the leases and the halt, carries the role, so the
-                # fleet listing names it; no other axis carries a role.
+                # outside the leases, carries the role, so the fleet listing
+                # names it; no other axis carries a role.
                 self.assertEqual(
                     {name: axis["role"] for name, axis in axes.items() if "role" in axis},
                     {"robot_commander": "robot_commander"})

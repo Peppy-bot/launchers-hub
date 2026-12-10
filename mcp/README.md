@@ -165,13 +165,15 @@ robots with an MCP client through the robot leases as the headset does: a
 hand's first target for a robot takes its lease and stops the moves in
 flight on it, the stack refuses a client's move on it with `leased` while
 the commander holds it, and the commander releases the lease after the
-release burst of the last hand on it. A botshare base has no arm for a
-hand, so the Waldo commander leads none: it joins with its own commander,
-Waldo's drive controls,
-`peppy stack join botshare_sim:india --with drive_controls`, or at launch
-`--join botshare_sim:india --with india.drive_controls`, and Waldo's page
-drives it with its stick, the arrow keys or a gamepad. The Waldo commander
-runs under Waldo alone; a launch under another simulation is refused.
+release burst of the last hand on it. It leads every botshare base that
+runs no navigator from the stick of Waldo's drive panel, the arrow keys or
+a gamepad, the base chosen on the panel, and holds the base's lease the
+same way: the stick's first deflection of a base takes its robot's lease
+and stops the moves in flight on it, and the commander releases the lease
+once neither the hands nor the stick drive the robot and the last release
+burst on it ended. `peppy stack join botshare_sim:india` joins a base it
+leads. The Waldo commander runs under Waldo alone; a launch under another
+simulation is refused.
 
 ### The brain of each OpenArm
 

@@ -527,7 +527,7 @@ class FragmentInventoryTests(unittest.TestCase):
             ("teleop/fragments", {"xr_commander.json5", "waldo_commander.json5"}),
             ("simulation/fragments", {"isaac_sim.json5", "mujoco.json5", "waldo.json5",
                                       "web_scene_commander.json5"}),
-            ("mcp/fragments", {"brain_lease.json5", "framework_controls.json5", "robot_control.json5",
+            ("mcp/fragments", {"framework_controls.json5", "robot_control.json5",
                                "workflow_control.json5", "world_control.json5"}),
             ("common/fragments", {"none.json5"}),
         ]:
@@ -2099,9 +2099,8 @@ class CombinationsTests(unittest.TestCase):
         self.assertNotIn("adjustments", fragment)
         # Every launcher with robots declares the endpoint, with the
         # framework's endpoint beside it: simulation_mcp as a `one` axis it
-        # deploys, with the lease holder of a local MCP program between them
-        # and `none` to switch the three off, the others as a `zero_or_one`
-        # axis `--with robot_control` turns on.
+        # deploys, with `none` to switch both off, the others as a
+        # `zero_or_one` axis `--with robot_control` turns on.
         for path, robots in ROBOT_LAUNCHERS.items():
             with self.subTest(path=path):
                 document = combinations.load_json5(root / path, path)
@@ -2111,8 +2110,7 @@ class CombinationsTests(unittest.TestCase):
                 self.assertNotIn("provides", axes["robot_control"])
                 self.assertEqual(axes["robot_control"]["cardinality"], "one" if deployed else "zero_or_one")
                 own = "fragments/" if deployed else "mcp/fragments/"
-                lease_holder = [f"{own}brain_lease.json5"] if deployed else []
-                options = {"robot_control": {"fragments": [f"{own}framework_controls.json5", *lease_holder, f"{own}robot_control.json5"]}}
+                options = {"robot_control": {"fragments": [f"{own}framework_controls.json5", f"{own}robot_control.json5"]}}
                 if deployed:
                     options["none"] = f"{prefix}common/fragments/none.json5"
                 self.assertEqual(axes["robot_control"]["options"], options)

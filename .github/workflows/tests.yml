@@ -34,12 +34,17 @@ name: Tests
 # exactly the combinations whose resolved plan differs from the one the base
 # tree gives them, and only those are planned. A change outside every
 # launcher (this workflow, the skips file, the repository index, ...) plans
-# every combination, as does every push to main; a Markdown file outside
-# every launcher is the one exception, planning nothing.
+# every combination, as does every push to main. Metadata outside every
+# launcher is the one exception: the code owners, the other workflows, the
+# review, agent and editor settings, documentation and the licence plan
+# nothing, and a pull request that changes them alone runs no job but
+# `lockfile` (see `is_metadata` in .github/scripts/launcher_combinations.py).
 #
-# Two jobs do the work. `discover` enumerates the launchers and every
-# combination of their axes (printed to its log and the run summary), scopes
-# them to the diff, and plans: `peppy repo index --check` holds every
+# `scope` decides on the smallest runner, before any job waits for peppy,
+# whether the change reaches a launcher at all. Three jobs do the work.
+# `discover` enumerates the launchers and every combination of their axes
+# (printed to its log and the run summary), scopes them to the diff, and
+# plans: `peppy repo index --check` holds every
 # launcher's whole selection space to the structural checks a launch would
 # run, and `peppy stack resolve` splits the combinations into the launchable,
 # the refused (the launcher's own constraints, quoted), and the skipped (a
@@ -55,16 +60,18 @@ name: Tests
 # there the run summary names every combination left unproven and the job
 # stays green. A resolve refusing the daemon scopes fails the job as a broken
 # launcher, whatever constraint text the refusal quotes. The
-# launches picked among the launchable ones are the plan `launch` runs.
+# launches picked among the launchable ones are the plan `launch` runs,
+# split into shards.
 # The resolve also names the launch variables each launch needs from the
 # shell that launches; for each launcher with planned launches, where a
 # combination that the runner launches and that joins no copy needs any, the
 # plan holds one more launch of it, run without them, which must be refused.
 # `physical` has no such launch: only the join of an OpenArm with the router
 # brain needs a set there, and that join needs hardware the runner lacks.
-# `launch` checks out the commit `discover` planned from, installs peppy,
-# boots one isolated daemon, whose registry resolves a launcher by name to
-# this checkout, and runs the planned launches one after the other: `peppy
+# `launch` runs once for each shard of the plan. Each shard checks out the
+# commit `discover` planned from, installs peppy, boots one isolated daemon,
+# whose registry resolves a launcher by name to this checkout, and runs the
+# launches of its shard one after the other: `peppy
 # stack launch` resolves the launcher, adds each deployment's node, builds its
 # container image, and runs it, returning only once every node has ended its
 # setup. A launch of `simulation_mcp` also builds, and starts none of, the
@@ -88,27 +95,36 @@ name: Tests
 # combinations are validated by `discover` alone and named, with reasons, in
 # the run summary.
 #
-# The job also times each launch and join that stands a robot in a
+# Each shard also times each launch and join that stands a robot in a
 # simulation, under Waldo and MuJoCo (Isaac Sim needs a GPU the runner does
 # not have), and the run summary lists each wall time against the stand
 # budget of 174.5 s: cold for the first stand of a model in an engine in the
-# job, warm after it. Waldo keeps the files of each model it stands in its
-# asset store on the job's sticky disk, so a cold stand fetches the files of
+# shard, warm after it. Waldo keeps the files of each model it stands in its
+# asset store on the shard's sticky disk, so a cold stand fetches the files of
 # the model that no earlier run fetched: all of them on a blank disk, and
 # after a catalogue release the files that the release changed. The wall
 # time also holds the images the command built and the start of its other
 # instances, so it is an upper bound of the stand. The times are a report:
 # they fail nothing.
 #
-# The launches share one job because everything around a launch costs as
-# much as a warm launch itself: the release archive, the hub repositories
-# the daemon clones, the daemon's boot. One job pays for them once.
+# Everything around a launch costs as much as a warm launch itself: the
+# release archive, the hub repositories the daemon clones, the daemon's
+# boot. And the first launch of a node image builds it, which takes from 2
+# to 20 minutes, where a warm launch takes less than one. So the launches of
+# a shard share one job, and a shard holds whole groups: the launches of
+# one launcher under one simulation engine, which build the same images.
+# One job for every launch of a full plan ran for 85 minutes at the median
+# and 125 at the 90th percentile, and AWS interrupted its spot instance in
+# 11% of its runs, against 2% for a job of 5 to 15 minutes. The planner
+# gives each shard about 25 minutes of launches by its estimate, in 8
+# shards at most, and its run summary lists the shards (see GROUP_MINUTES in
+# .github/scripts/launcher_combinations.py).
 #
 # A launch builds every deployed node's image through the daemon's bundled
 # apptainer, so the launch job follows the nodes-hub and openarm-nodes test
 # workflows: install a peppy release, ready its apptainer for unprivileged
-# use, boot an isolated daemon. The rebuildable caches live on the launch
-# job's sticky disk: apptainer's pulled layers, uv's wheels and interpreters,
+# use, boot an isolated daemon. The rebuildable caches live on the sticky
+# disk of each shard: apptainer's pulled layers, uv's wheels and interpreters,
 # the daemon's container build cache (the crates.io registry and sccache the
 # Rust nodes compile through), the model weights the simulated brain
 # downloads, waldo's state directory, which holds its asset store (the
@@ -119,8 +135,14 @@ name: Tests
 # def, its generated code and the peppy version). A launch reuses an image
 # whose fingerprint it finds and builds the rest, so a run rebuilds exactly
 # the nodes whose sources moved since the launches its snapshot comes from
-# built them. RunsOn restores the disk from the newest snapshot of the same
-# branch, or of main for a branch's first run, and snapshots it after the job.
+# built them. Each shard has a disk of its own, named by its index: RunsOn
+# starts each job that names a disk from the newest snapshot of that name,
+# and of the jobs that run at the same time only the last to end keeps its
+# snapshot. The split of a full plan is the same on each run while the
+# groups and their sizes stay the same, so the disk of a shard keeps what
+# its groups use. RunsOn restores the disk from the newest snapshot of the
+# same branch, or of main for a branch's first run, and snapshots it after
+# the job.
 # The disk restores lazily (`lazy-init` in the job's label), so a block comes
 # from the snapshot when the job first reads it and no restore pays for a
 # provisioned initialization rate. A pull request's run reads main's snapshot
@@ -135,6 +157,28 @@ name: Tests
 # image when that image's fingerprint next changes: at the next peppy release,
 # or at the next change to the node's sources.
 #
+# `workflow-e2e` verifies `.workflow` bundle execution end to end through
+# `peppy node call workflow_director_inst` on `so101_simulation --with
+# mujoco,workflow_control`, running five deterministic paths (default
+# `versions=refuse`, `--set versions=warn` with attended `confirm`, mid-run
+# `SIGINT` abort with `safe_state` and lease release, `--set start_stage` with
+# the reset of the robot by `postures:v1.move_to_ready`, and `suspend` with
+# `jump_to_stage` back to an earlier stage and forward over a stage; the last
+# two also check the journal of the run and its `replay`) with no GPU, no
+# API keys, and no private repository secrets. `discover` schedules it
+# (`workflow_e2e=true`) on every push to main, on pull requests whose scope is
+# everything or whose diff touches a launcher or fragment composing
+# `mcp/fragments/workflow_control.json5`, and on multi-repo sets where peppy or
+# a sibling hub carries a non-default branch (`set_touches_sibling`). A pull
+# request that changes metadata alone runs no `discover`, so it skips
+# `workflow-e2e` even inside such a set. The job runs
+# on the `ci-8core` RunsOn class (which selects `peppy-ubuntu24` from the org
+# RunsOn config) with a 45-minute timeout and its own lazy-init sticky disk
+# (`sticky=workflow-e2e:80gb:lazy-init`, mounted at
+# `~/.cache/launchers-hub-workflow-e2e`) for apptainer, uv, and daemon caches;
+# as with `launch`, pushes to main populate and refresh that snapshot while
+# pull requests read it without writing back.
+#
 # The last job, `test`, is the one status check the org ruleset requires on
 # main. It is green only when every other job of this workflow succeeded or
 # was skipped, so every check a pull request must pass is a job of this
@@ -142,9 +186,12 @@ name: Tests
 # the webhook of its App hands it the start and the end of each run.
 #
 # Every job runs on a RunsOn runner: an EC2 instance of its own, booted from
-# the peppy-ubuntu24 image for the job and discarded after it, sized by the
-# job's runs-on label. A pull request from a fork runs on the same runners, so
-# what holds fork code is the repository's fork-PR approval gate.
+# the peppy-ubuntu24 image for the job and discarded after it, of the runner
+# class its runs-on label names. The runner classes of the RunsOn org config,
+# .github/runs-on.yml of Peppy-bot/.github-private, give the size of each
+# class and the spot allocation strategy. A pull request from a fork runs on
+# the same runners, so what holds fork code is the repository's fork-PR
+# approval gate.
 #
 # Each job runs on a RunsOn spot instance in attempts 1 and 2 of its run, and
 # on an on-demand instance from attempt 3. When AWS interrupts a spot
@@ -165,6 +212,47 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # What the change can reach, decided from the files it touches on the
+  # smallest runner, before any job waits for peppy or boots a larger runner.
+  # `any` is false when a pull request changes metadata alone: then no job
+  # but `lockfile` runs. A push to main, and a pull request whose base cannot
+  # be read, reach every combination.
+  scope:
+    name: Scope the run to the change
+    # The smallest RunsOn runner: the job reads the checkout and its history.
+    runs-on: runs-on=${{ github.run_id }}/runner=ci-small${{ fromJSON(github.run_attempt) >= 3 && '/spot=false' || '' }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      any: ${{ steps.scope.outputs.any }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          # Full history: the scope diffs the pull request against its base
+          # and reads the launchers of the base tree.
+          fetch-depth: 0
+          # Nothing here pushes, so the job has no use for a writable
+          # credential sitting in .git/config for every later step to inherit.
+          persist-credentials: false
+
+      # The scope decides what the rest of this workflow runs, so the tests
+      # of the scripts run first: a scoping bug is the one kind that goes
+      # unnoticed, because it reports success over the combinations it never
+      # planned.
+      - name: Run the tests of the CI scripts
+        run: python3 -m unittest discover -s .github/scripts -p 'test_*.py'
+
+      - name: Scope the run to what the change can reach
+        id: scope
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: >-
+          python3 .github/scripts/launcher_combinations.py scope
+          --base-sha "$BASE_SHA" --base-root "$RUNNER_TEMP/base"
+          --scope "$RUNNER_TEMP/scope.json"
+
   # The peppy dev build that the jobs below install. When peppy and this hub
   # are pushed at the same time, peppy's CI uploads that build several
   # minutes after this run starts. This job waits for it (see `wait-only` in
@@ -173,8 +261,10 @@ jobs:
   # latest release waits for nothing.
   wait-for-peppy:
     name: Wait for the peppy dev build
-    # The smallest RunsOn runner, 1 vCPU: the job only looks for the build.
-    runs-on: runs-on=${{ github.run_id }}/runner=peppy-ci-ubuntu-24.04-x86_64/image=peppy-ubuntu24/cpu=1/ram=2+4/family=c8a+c7a+m8a+m7a${{ fromJSON(github.run_attempt) >= 3 && '/spot=false' || '' }}  # custom Peppy AMI
+    needs: scope
+    if: needs.scope.outputs.any == 'true'
+    # The smallest RunsOn runner: the job only looks for the build.
+    runs-on: runs-on=${{ github.run_id }}/runner=ci-small${{ fromJSON(github.run_attempt) >= 3 && '/spot=false' || '' }}  # custom Peppy AMI
     # The action stops its wait after 20 minutes.
     timeout-minutes: 25
     permissions:
@@ -188,37 +278,32 @@ jobs:
 
   discover:
     name: Discover and plan the launcher combinations
-    needs: wait-for-peppy
-    # A light runner: no container runs here and nothing is built. The daemon
-    # below serves `peppy repo refresh` alone, filling the caches the resolve
-    # reads node manifests out of, and the planner resolves every combination,
-    # the combinations of one launcher in one `peppy` process.
+    needs: [scope, wait-for-peppy]
+    if: needs.scope.outputs.any == 'true'
+    # A runner of 4 cores: no container runs here and nothing is built. The
+    # daemon below serves `peppy repo refresh` alone, filling the caches the
+    # resolve reads node manifests out of, and the planner resolves every
+    # combination, the combinations of one launcher in one `peppy` process.
     #
     # The budget covers the cold clone of every hub repository on top of the
     # planner's own work; the trees are a few tens of megabytes between them.
     # A change to a fragment that every launcher holds resolves every
-    # combination twice, here and on the base tree: 61 s for one pass of 21,143
-    # combinations, so about 2 minutes. A launcher has 8,192 combinations at
-    # most, which `peppy repo index --check` and the planner hold it to, so
-    # one more launcher adds less than half a minute to a pass.
+    # combination twice, here and on the base tree: 121 s for passes of 34,400
+    # and 23,801 combinations, so about 2 minutes. A launcher has 16,384
+    # combinations at most, which `peppy repo index --check` and the planner
+    # hold it to, so one more launcher adds less than a minute to a pass.
     #
-    # An instance with 4 physical cores and 8 to 32 GB, of one of 9 types: the
-    # xlarge of the AMD families c7a, m7a and r7a and the 2xlarge of the Intel
-    # families c6i, m6i, c7i, m7i, c8i and m8i. It takes its spot instance
-    # from the same generations as the launch job below, whose comment gives
-    # the reasons for the wildcards and for the absence of the 8a generation
-    # of AMD. The 32 GB limit keeps out the Intel 2xlarge with 64 GB that the
-    # wildcards also match. `spot=pco` asks for the price-capacity-optimized
-    # allocation strategy in place of the capacity-optimized one of the org
-    # runner: among the pools with enough free capacity, each request gets
-    # the one with the lowest price. An on-demand instance is the type with
-    # the lowest price, c7a.xlarge.
-    runs-on: runs-on=${{ github.run_id }}/runner=peppy-ci-ubuntu-24.04-x86_64/image=peppy-ubuntu24/cpu=4+8/ram=8+32/family=*7a.xlarge+*6i.2xlarge+*7i.2xlarge+*8i.2xlarge${{ fromJSON(github.run_attempt) >= 3 && '/spot=false' || '/spot=pco' }}  # custom Peppy AMI
-    timeout-minutes: 15
+    # In the last 30 days the job ran for 2.2 minutes at the 90th percentile
+    # and 2.5 at most, so 10 minutes hold a cold clone of every hub and a
+    # change that resolves every combination twice.
+    runs-on: runs-on=${{ github.run_id }}/runner=ci-4core${{ fromJSON(github.run_attempt) >= 3 && '/spot=false' || '' }}  # custom Peppy AMI
+    timeout-minutes: 10
     permissions:
       contents: read
     outputs:
       launches: ${{ steps.plan.outputs.launches }}
+      shards: ${{ steps.plan.outputs.shards }}
+      workflow_e2e: ${{ steps.workflow_e2e.outputs.run }}
       commit: ${{ steps.checkout.outputs.commit }}
     steps:
       # The commit under test: the pull request's head, else the pushed
@@ -236,15 +321,13 @@ jobs:
 
       # The inventory, printed for the person reading the run: every
       # launcher this repository publishes and every combination of its
-      # component axes, discovered, not maintained. Runs on every event —
-      # even a documentation-only pull request shows what exists, and the
-      # run summary keeps the listing beside the verdicts of the plan.
+      # component axes, discovered, not maintained. The run summary keeps
+      # the listing beside the verdicts of the plan.
       - name: Show every launcher and combination found
         env:
           LC_ALL: C
         run: |
           set -euo pipefail
-          python3 -m unittest discover -s .github/scripts -p 'test_*.py'
           python3 .github/scripts/launcher_combinations.py enumerate \
             > "$RUNNER_TEMP/inventory.tsv"
 
@@ -268,34 +351,25 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       # What the change can reach, decided from the files it touches before
-      # anything is installed: every combination, the combinations whose
-      # resolved plan the change moves, or nothing. A pull request is
-      # compared with the commit it branched from, whose tree is extracted
-      # beside the checkout so the plan step can resolve the same
-      # combinations in both and keep the ones that differ. The launcher
-      # files of both trees count, so a fragment the pull request deletes is
-      # still a launcher file. The comparison fails open: a base that cannot
-      # be found or read scopes the run to every combination, as does a push
-      # to main. The decision and its reason are written to the run summary,
-      # so a scoped run never silently reads as full coverage.
+      # anything is installed, as the job `scope` decided it: every
+      # combination, or the combinations whose resolved plan the change
+      # moves. A pull request is compared with the commit it branched from,
+      # whose tree is extracted beside the checkout so the plan step can
+      # resolve the same combinations in both and keep the ones that differ.
+      # The launcher files of both trees count, so a fragment the pull
+      # request deletes is still a launcher file. The comparison fails open:
+      # a base that cannot be found or read scopes the run to every
+      # combination, as does a push to main. The decision and its reason are
+      # written to the run summary, so a scoped run never silently reads as
+      # full coverage.
       - name: Scope the run to what the change can reach
         id: scope
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: |
-          set -euo pipefail
-          scope_args=(--scope "$RUNNER_TEMP/scope.json")
-          if [ "$GITHUB_EVENT_NAME" = "pull_request" ] && [ -n "${BASE_SHA:-}" ]; then
-            mkdir -p "$RUNNER_TEMP/base"
-            if base=$(git merge-base "$BASE_SHA" HEAD) \
-              && git diff --name-only "$base" HEAD > "$RUNNER_TEMP/changed-files.txt" \
-              && git archive "$base" | tar -x -C "$RUNNER_TEMP/base"; then
-              scope_args+=(--changed-files "$RUNNER_TEMP/changed-files.txt" --base-root "$RUNNER_TEMP/base")
-            else
-              echo "::warning::could not read the pull request's base; running every combination"
-            fi
-          fi
-          python3 .github/scripts/launcher_combinations.py scope "${scope_args[@]}"
+        run: >-
+          python3 .github/scripts/launcher_combinations.py scope
+          --base-sha "$BASE_SHA" --base-root "$RUNNER_TEMP/base"
+          --scope "$RUNNER_TEMP/scope.json"
 
       # The action unpacks the whole peppy release archive under RUNNER_TEMP
       # and puts its bin on PATH, which gives the plan step the `peppy` it
@@ -320,7 +394,6 @@ jobs:
       # manifest as one it could not read.
       - name: Install peppy and register the hub repositories
         id: peppy
-        if: steps.scope.outputs.any == 'true'
         uses: Peppy-bot/peppy/.github/actions/hub-ci-peppy@dev
         with:
           private-nodes-hub-deploy-key: ${{ secrets.PRIVATE_NODES_HUB_DEPLOY_KEY }}
@@ -332,7 +405,6 @@ jobs:
       # causes it, with no daemon and no containers. The launch job covers
       # only what a runner can actually run; this covers the rest.
       - name: Check the repository index and every selection it admits
-        if: steps.scope.outputs.any == 'true'
         run: peppy repo index --check .
 
       # The daemon below builds nothing, but it runs the same pre-flight check
@@ -343,7 +415,6 @@ jobs:
       # install, through sudo since stdin is not a terminal, as the launch job
       # does.
       - name: Ready the bundled apptainer for unprivileged use
-        if: steps.scope.outputs.any == 'true'
         run: peppy container setup < /dev/null
 
       # `peppy repo refresh` is a daemon command, so the caches are filled by
@@ -354,7 +425,6 @@ jobs:
       # core-node names must be unique among daemons that can reach each
       # other.
       - name: Start a peppy daemon to fill this machine's caches
-        if: steps.scope.outputs.any == 'true'
         run: |
           set -euo pipefail
           PEPPY_MESSAGING_PORT=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
@@ -392,7 +462,6 @@ jobs:
       # so the expression parses `set` only when it is there: else fromJSON
       # would fail this step too, with an error that hides the real one.
       - name: Fill the caches the link rules read
-        if: steps.scope.outputs.any == 'true'
         env:
           PRIVATE_NODES_HUB_REGISTERED: ${{ steps.peppy.outputs.set && fromJSON(steps.peppy.outputs.set).hubs['private-nodes-hub'] != null }}
         run: |
@@ -417,10 +486,11 @@ jobs:
       # run summary under that reason. The plan also holds a refused launch
       # for each launcher with planned launches that has a launchable
       # combination, with no join, that needs launch variables. The step's
-      # output `launches` says whether the plan holds a launch.
+      # output `launches` says whether the plan holds a launch, and its output
+      # `shards` gives the index of each shard of the plan, the matrix of the
+      # launch job. The run summary lists the launches of each shard.
       - name: Plan the combinations this run launches
         id: plan
-        if: steps.scope.outputs.any == 'true'
         run: |
           set -euo pipefail
           python3 .github/scripts/launcher_combinations.py plan \
@@ -447,50 +517,56 @@ jobs:
           retention-days: 30
           overwrite: true
 
+      # Run the workflow bundle end-to-end job on pushes to main, on pull
+      # requests that touch workflow launchers, workflow_control, the CI scripts
+      # or this workflow, and on multi-repo pull request sets where peppy or a
+      # sibling hub carries a branch of the same name. A pull request that
+      # changes metadata alone (the other workflows among it) runs no
+      # `discover`, so it skips this job even inside such a set.
+      - name: Decide whether the workflow bundle end-to-end job runs
+        id: workflow_e2e
+        env:
+          SCOPE_WORKFLOW_E2E: ${{ steps.scope.outputs.workflow_e2e }}
+          RESOLVED_SET: ${{ steps.peppy.outputs.set }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import os, sys
+          sys.path.insert(0, ".github/scripts")
+          import launcher_combinations as lc
+          needed = os.environ.get("SCOPE_WORKFLOW_E2E") == "true" or lc.set_touches_sibling(
+              os.environ.get("RESOLVED_SET", "")
+          )
+          print(f"run={'true' if needed else 'false'}")
+          PY
+
   launch:
     name: Launch the planned combinations
     needs: discover
-    # A documentation-only change plans nothing: no plan, no launch job, and
-    # the run is green without booting a daemon; so does a change that moves
-    # no launchable combination's plan.
+    # A change that moves no launchable combination's plan plans nothing: no
+    # plan, no launch job, and the run is green without booting a daemon. A
+    # change to metadata alone runs no `discover` and so no launch job.
     if: needs.discover.outputs.launches == 'true'
-    # An instance with 8 physical cores and 16 to 64 GB (a full launch peaks
-    # near 10 GB), of one of 9 types: the 2xlarge of the AMD families c7a,
-    # m7a and r7a, where one vCPU is a full core, and the 4xlarge of the
-    # Intel families c6i, m6i, c7i, m7i, c8i and m8i, where two vCPU share a
-    # core. The launches run one after the other: with the node images in the
-    # cache a run keeps 2 cores busy on average and 3 at its peak, and a run
-    # that rebuilds the images keeps 5 busy on average and 12 at its peak,
-    # which 8 full cores serve about as fast as 16 Intel hyperthreads.
-    #
-    # `family` holds one wildcard for each generation with its size, because
-    # a family name alone selects by vCPU count, and 8 vCPU of an Intel
-    # family are 4 cores. cpu and ram give the range that holds the 9 types;
-    # the 64 GB limit keeps out the Intel 4xlarge with 128 GB that the
-    # wildcards also match. The wildcards keep the label short: RunsOn gives
-    # no runner to a job whose label, with the run id and `/spot=false` in
-    # it, is longer than 255 characters. The 8a generation of AMD is not in
-    # the label: AWS interrupts its 2xlarge about three times as often as the
-    # 2xlarge of the 7a generation.
-    #
-    # The job has 9 types to take a spot instance from because it is the
-    # longest of the workflow, and AWS can interrupt a spot instance for as
-    # long as it runs. AWS interrupts an instance to take back capacity from
-    # its pool, which is its type in its zone. The org runner asks for the
-    # capacity-optimized allocation strategy, so each request gets the pool
-    # with the most free capacity among the 9 types in each zone. An
-    # on-demand instance is the type with the lowest price, c7a.2xlarge.
+    # One job for each shard of the plan. A failed shard does not cancel the
+    # others, so a red run names every failing combination.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.discover.outputs.shards) }}
+    # A runner of 8 cores (a full launch peaks near 10 GB). The launches run
+    # one after the other: with the node images in the cache a shard keeps 2
+    # cores busy on average and 3 at its peak, and a shard that builds the
+    # images keeps 5 busy on average and 12 at its peak.
     #
     # The 50 GB root disk holds apptainer's build scratch (a full launch
-    # writes near 18 GB there), and the sticky disk holds the caches named
-    # below.
-    runs-on: runs-on=${{ github.run_id }}/runner=peppy-ci-ubuntu-24.04-x86_64/image=peppy-ubuntu24/cpu=8+16/ram=16+64/family=*7a.2xlarge+*6i.4xlarge+*7i.4xlarge+*8i.4xlarge/volume=50gb:gp3:500mbs:6000iops/sticky=launches:200gb:lazy-init${{ fromJSON(github.run_attempt) >= 3 && '/spot=false' || '' }}  # custom Peppy AMI
-    # One job runs every planned launch. A cold run pulls the mujoco
-    # simulation image, compiles the openarm Rust nodes, and resolves the
-    # lerobot recorder's tree (torch included) inside its image build, once
-    # each, since every launch after the first finds the image in the shared
-    # cache below; warm runs stay far under this.
-    timeout-minutes: 180
+    # writes near 18 GB there), and the sticky disk of the shard, named by
+    # its index, holds the caches named below.
+    runs-on: runs-on=${{ github.run_id }}/runner=ci-8core/volume=50gb:gp3:500mbs:6000iops/sticky=launches-${{ matrix.shard }}:200gb:lazy-init${{ fromJSON(github.run_attempt) >= 3 && '/spot=false' || '' }}  # custom Peppy AMI
+    # A shard holds about 25 minutes of launches by the estimate of the
+    # planner. A cold build can take much longer than the estimate: in the
+    # last 30 days the one launch of rust_robot took 51 minutes in one run,
+    # and the launches of openarm_simulation under MuJoCo 42 in another.
+    timeout-minutes: 120
     permissions:
       contents: read
     steps:
@@ -504,7 +580,7 @@ jobs:
           # credential sitting in .git/config for every later step to inherit.
           persist-credentials: false
 
-      # The rebuildable caches live in one directory on the job's sticky disk:
+      # The rebuildable caches live in one directory on the shard's sticky disk:
       # apptainer's pulled docker layers for every node base image, uv's
       # wheels and interpreters, the two caches the daemon keeps under its
       # data root, and the state directory of the waldo simulation, with its
@@ -512,9 +588,9 @@ jobs:
       # runs-on/action bind-mounts the directory onto the disk, which RunsOn
       # restored before the job and snapshots after it; RunsOn keeps a sticky
       # disk per architecture, so the layers and images are always the host's
-      # own. Every launcher shares the one directory: the images the
-      # combinations launch are largely the same images, and whichever launch
-      # builds one first serves all the others.
+      # own. Every launch of the shard shares the one directory: the
+      # combinations of a group launch largely the same images, and whichever
+      # launch builds one first serves all the others.
       #
       # The apptainer cache is named too: the daemon this job boots inherits
       # the environment, so every node image it builds pulls its base layers
@@ -725,16 +801,18 @@ jobs:
           name: launch-plan
           path: ${{ runner.temp }}/launch-plan
 
-      # Every refused launch of the plan, then every planned launch, one after
-      # the other on the daemon above. A refused launch runs without the
-      # launch variables it needs and must be refused before any build. A
-      # planned launch launches the combination, joins its copy where it
-      # plans one, beside the copies the file deploys, records the resulting
-      # stack, and resets it for the next launch. Each launch has a log group of its own
-      # under its label; a failed one is annotated, the stack is reset, and
-      # the run goes on, so a red run names every failing combination. The
-      # run summary lists every launch with its outcome, and the wall time
-      # of each command that stood a robot in a simulation. The commands
+      # Every refused launch of the shard, then every planned launch of it,
+      # one after the other on the daemon above. The planner splits the plan
+      # as it did in the discover job and keeps the shard of this job. A
+      # refused launch runs without the launch variables it needs and must be
+      # refused before any build. A planned launch launches the combination,
+      # joins its copy where it plans one, beside the copies the file
+      # deploys, records the resulting stack, and resets it for the next
+      # launch. Each launch has a log group of its own under its label; a
+      # failed one is annotated, the stack is reset, and the run goes on, so
+      # a red shard names every failing combination of it. The run summary
+      # lists, for each shard, every launch with its outcome, and the wall
+      # time of each command that stood a robot in a simulation. The commands
       # themselves, the build idle budget they raise and the stand times are
       # the planner's `launch` command.
       #
@@ -765,12 +843,130 @@ jobs:
         env:
           GEMINI_API_KEY: launchers-hub-ci-no-provider-call
           OPENROUTER_API_KEY: launchers-hub-ci-no-provider-call
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ strategy.job-total }}
         run: |
           set -euo pipefail
-          python3 .github/scripts/launcher_combinations.py launch --plan "$RUNNER_TEMP/launch-plan/plan.json"
+          python3 .github/scripts/launcher_combinations.py launch --plan "$RUNNER_TEMP/launch-plan/plan.json" \
+            --shard "$SHARD" --shards "$SHARDS"
 
-      # Every launch ran on the one daemon, so when a launch failed its side
-      # of the story is here: the end of the daemon's own log.
+      # Every launch of the shard ran on the one daemon, so when a launch
+      # failed its side of the story is here: the end of the daemon's own log.
+      - name: Show the end of the daemon's log
+        if: failure()
+        run: tail -n 300 "$RUNNER_TEMP/peppy-serve.log" || true
+
+  # End-to-end verification of `.workflow` bundle execution through
+  # `peppy node call workflow_director_inst` on `so101_simulation --with
+  # mujoco,workflow_control`. Uses zero GPU, zero API keys, and zero private
+  # repository secrets so it runs cleanly on pushes, pull requests, and forks.
+  workflow-e2e:
+    name: Verify workflow bundle end-to-end flow
+    needs: discover
+    if: needs.discover.outputs.workflow_e2e == 'true'
+    runs-on: runs-on=${{ github.run_id }}/runner=ci-8core/volume=50gb:gp3:500mbs:6000iops/sticky=workflow-e2e:80gb:lazy-init${{ fromJSON(github.run_attempt) >= 3 && '/spot=false' || '' }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ needs.discover.outputs.commit }}
+          persist-credentials: false
+
+      - uses: runs-on/action@v2.5.0
+        with:
+          sticky_cache: custom,path=~/.cache/launchers-hub-workflow-e2e
+
+      - uses: Peppy-bot/peppy/.github/actions/sticky-disk-report@dev
+
+      - name: Name the caches this run reuses
+        run: |
+          echo "CI_CACHE_DIR=$HOME/.cache/launchers-hub-workflow-e2e" >> "$GITHUB_ENV"
+          echo "APPTAINER_CACHEDIR=$HOME/.cache/launchers-hub-workflow-e2e/apptainer-cache" >> "$GITHUB_ENV"
+
+      - name: Authenticate the base image pulls against Docker Hub
+        env:
+          DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
+          DOCKER_TOKEN: ${{ secrets.DOCKER_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -n "${DOCKER_USERNAME:-}" ] && [ -n "${DOCKER_TOKEN:-}" ]; then
+            {
+              echo "APPTAINER_DOCKER_USERNAME=$DOCKER_USERNAME"
+              echo "APPTAINER_DOCKER_PASSWORD=$DOCKER_TOKEN"
+            } >> "$GITHUB_ENV"
+            echo "Base image pulls authenticate as $DOCKER_USERNAME."
+          else
+            echo "No Docker Hub credentials in scope; pulls stay anonymous and count against this runner's address."
+          fi
+
+      - name: Install peppy and register the public hub repositories
+        uses: Peppy-bot/peppy/.github/actions/hub-ci-peppy@dev
+
+      - name: Ready the bundled apptainer for unprivileged use
+        run: |
+          set -euo pipefail
+          peppy container setup < /dev/null
+
+          user=$(id -un)
+          for kind in subuid subgid; do
+            if ! grep -qs "^$user:" "/etc/$kind"; then
+              start=$(awk -F: 'BEGIN { m = 100000 } { e = $2 + $3; if (e > m) m = e } END { print m }' \
+                "/etc/$kind" 2>/dev/null || echo 100000)
+              sudo usermod "--add-${kind}s" "$start-$((start + 65535))" "$user"
+            fi
+          done
+
+      - name: Put uv and cargo on the PATH of the daemon's host-side build commands
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
+          for tool in uv cargo; do
+            if ! command -v "$tool" > /dev/null; then
+              echo "::error::the runner image has no $tool, which the daemon's host-side build commands run"
+              exit 1
+            fi
+          done
+          echo "$(uv --version), $(cargo --version)"
+          {
+            echo "$HOME/.local/bin"
+            echo "$HOME/.cargo/bin"
+          } >> "$GITHUB_PATH"
+          mkdir -p "$CI_CACHE_DIR/uv/cache" "$CI_CACHE_DIR/uv/python"
+          {
+            echo "UV_CACHE_DIR=$CI_CACHE_DIR/uv/cache"
+            echo "UV_PYTHON_INSTALL_DIR=$CI_CACHE_DIR/uv/python"
+          } >> "$GITHUB_ENV"
+
+      - name: Start an isolated peppy daemon
+        run: |
+          set -euo pipefail
+          mkdir -p "$PEPPY_HOME/cache" "$CI_CACHE_DIR/built_nodes" "$CI_CACHE_DIR/container_build"
+          ln -s "$CI_CACHE_DIR/built_nodes" "$PEPPY_HOME/built_nodes"
+          ln -s "$CI_CACHE_DIR/container_build" "$PEPPY_HOME/cache/container_build"
+          PEPPY_MESSAGING_PORT=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+          echo "PEPPY_MESSAGING_PORT=$PEPPY_MESSAGING_PORT" >> "$GITHUB_ENV"
+          export PEPPY_MESSAGING_PORT
+
+          nohup peppy service serve --core-node-name "ci-workflow-e2e-$GITHUB_RUN_ID" \
+            > "$RUNNER_TEMP/peppy-serve.log" 2>&1 &
+          for _ in $(seq 1 30); do
+            if [ -f "$PEPPY_HOME/daemon_state.json5" ]; then exit 0; fi
+            sleep 1
+          done
+          echo "daemon did not come up; serve log:" >&2
+          cat "$RUNNER_TEMP/peppy-serve.log" >&2
+          exit 1
+
+      - name: Fill the caches the stack resolves against
+        run: peppy repo refresh --strict
+
+      - name: Run workflow bundle end-to-end verification
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/workflow_bundle_e2e.py
+
       - name: Show the end of the daemon's log
         if: failure()
         run: tail -n 300 "$RUNNER_TEMP/peppy-serve.log" || true
@@ -785,7 +981,7 @@ jobs:
     name: Verify the lockfile of the actions
     # The smallest RunsOn runner: the job asks the GitHub API about each
     # commit of the lockfile and builds nothing.
-    runs-on: runs-on=${{ github.run_id }}/runner=peppy-ci-ubuntu-24.04-x86_64/image=peppy-ubuntu24/cpu=2/ram=4+8/family=c8a+c7a+m8a+m7a${{ fromJSON(github.run_attempt) >= 3 && '/spot=false' || '' }}  # custom Peppy AMI
+    runs-on: runs-on=${{ github.run_id }}/runner=ci-small${{ fromJSON(github.run_attempt) >= 3 && '/spot=false' || '' }}  # custom Peppy AMI
     timeout-minutes: 5
     permissions:
       contents: read
@@ -815,12 +1011,12 @@ jobs:
   # when every job above succeeded or was skipped, so a red job blocks the
   # merge whichever job it ran in.
   test:
-    needs: [wait-for-peppy, discover, launch, lockfile]
+    needs: [scope, wait-for-peppy, discover, launch, workflow-e2e, lockfile]
     # Runs whatever happened above: on the default condition a failed or
     # cancelled job would leave this check unreported instead of red.
     if: always()
     # The smallest RunsOn runner: the job reads the results of the others.
-    runs-on: runs-on=${{ github.run_id }}/runner=peppy-ci-ubuntu-24.04-x86_64/image=peppy-ubuntu24/cpu=2/ram=4+8/family=c8a+c7a+m8a+m7a${{ fromJSON(github.run_attempt) >= 3 && '/spot=false' || '' }}  # custom Peppy AMI
+    runs-on: runs-on=${{ github.run_id }}/runner=ci-small${{ fromJSON(github.run_attempt) >= 3 && '/spot=false' || '' }}  # custom Peppy AMI
     timeout-minutes: 5
     permissions: {}
 

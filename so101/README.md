@@ -4,8 +4,8 @@ Single-arm SO-101 teleop over the `nodes-hub` so101 family, on hardware and
 in a simulation:
 
 ```text
-commander_inst or headset_inst ──(joint or pose)+gripper──▶ backbone_inst ──arm+gripper──▶ follower_inst      (so101)
-commander_inst or headset_inst ──(joint or pose)+gripper──▶ backbone_inst ──arm+gripper──▶ simulation_inst    (so101_sim)
+commander_inst or headset_inst                       ──(joint or pose)+gripper──▶ backbone_inst ──arm+gripper──▶ follower_inst      (so101)
+commander_inst, headset_inst or waldo_commander_inst ──(joint or pose)+gripper──▶ backbone_inst ──arm+gripper──▶ simulation_inst    (so101_sim)
 ```
 
 Each SO-101 is one fragment. [so101](fragments/so101.json5) drives the
@@ -41,16 +41,18 @@ clock, and there is no follower node: the engine plays the follower role
 toward the backbone. `so101_backbone` does not wait on `robot_ready`.
 
 The stack's headset is shared with OpenArm through the repository-level
-`teleop/` directory, and leads the SO-101 with its right hand; the
+`teleop/` directory, and leads the SO-101 with its right hand, as the
+Waldo commander, `waldo_commander`, does under Waldo from the operator's
+right hand; the
 recorder is the family's,
 [fragments/lerobot_recorder.json5](fragments/lerobot_recorder.json5). "Leader"/"follower"
 name pairing roles here; the SO-101 leader arm is one leader, the headset
-another (see nodes-hub/so101/README.md, Terminology). The fragments'
+and the Waldo commander others (see nodes-hub/so101/README.md, Terminology). The fragments'
 axes:
 
 | Axis | `so101` | `so101_sim` | Provides |
 |---|---|---|---|
-| `robot_commander` (`role: "robot_commander"`) | `so101_leader` (deployed), `none` (actions, and the stack's headset when the stack runs one) | `none` (deployed), `so101_leader` | none declared; the leader arm deploys `commander_inst` |
+| `robot_commander` (`role: "robot_commander"`) | `so101_leader` (deployed), `none` (actions, and the stack's headset when the stack runs one) | `none` (deployed: actions, and the stack's headset or Waldo commander when the stack runs one), `so101_leader` | none declared; the leader arm deploys `commander_inst` |
 | `recorder` (`zero_or_one`) | `lerobot_recorder` | `lerobot_recorder` | `recorder_inst` |
 | `camera_rig` (`zero_or_one`) | `cameras` | `cameras_sim` | `wrist` |
 | `motion_planner` (`zero_or_one`) | `motion_planner` | `motion_planner` | `planner_inst` |
@@ -104,8 +106,8 @@ first: the same `simulation` axis, Waldo unless a launch word selects
 another, and `so101_sim` as the first robot option, listed as `alpha`,
 which comes up with no commander of its own, so the stack launches on a
 machine with no SO-101 hardware, a CI runner or a development host, and
-actions drive the arm, or the stack's headset when the stack runs one.
-`openarm_sim` is an option of its `robot` axis too:
+actions drive the arm, or the stack's headset or Waldo commander when the
+stack runs one. `openarm_sim` is an option of its `robot` axis too:
 
 ```sh
 peppy stack launch so101_simulation                                         # Waldo and one SO-101
@@ -131,6 +133,7 @@ join words:
 ```sh
 peppy stack launch so101_simulation --with alpha.so101_leader
 peppy stack launch so101_simulation --with xr_commander,alpha.lerobot_recorder,alpha.cameras_sim
+peppy stack launch so101_simulation --with waldo_commander
 peppy stack launch so101_simulation --with robot_control,alpha.cameras_sim
 peppy stack resolve so101_simulation --with mujoco --join so101_sim:charlo   # inspect the flattened stack
 ```
@@ -142,6 +145,11 @@ peppy stack resolve so101_simulation --with mujoco --join so101_sim:charlo   # i
 - `xr_commander`, a word of the stack, runs the stack's headset, which
   leads `alpha` with its right hand while `alpha` runs no commander of its
   own, with the recorder and the rendered camera as on hardware.
+- `waldo_commander`, a word of the stack, runs the Waldo commander in the
+  headset's place, under Waldo alone: Waldo's "Start camera" panel tracks
+  the operator's hands on the webcam, and the commander leads `alpha`'s arm
+  and gripper from the right hand while `alpha` runs no commander of its
+  own.
 - `cameras_sim` ([fragments/cameras_sim.json5](fragments/cameras_sim.json5))
   is the rendered `wrist` camera in place of the real one: one
   `sim_rgb_camera` relay paired into `simulation_inst/rgb_cameras`, under

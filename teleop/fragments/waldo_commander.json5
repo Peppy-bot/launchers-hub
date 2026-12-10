@@ -1,0 +1,42 @@
+// The Waldo commander: one waldo_commander per stack, which leads from the
+// target of each hand that Waldo's "Start camera" panel tracks on the
+// webcam. Every robot the launcher pairs into it is drivable; each hand
+// drives the robot its target names, chosen on the panel, which offers the
+// robots this commander drives. Waldo alone tracks hands, so the stack runs
+// it under Waldo alone, on the simulation's clock.
+//
+// A robot whose robot_commander is none pairs its backbone's pose and
+// gripper sockets into its slots (its own fragment declares the pairs): an
+// OpenArm by side, an SO-101 into the right hand's. The launcher binds each
+// robot's robot_stop here under the option that selects the robot, the one
+// service the commander calls on a robot, and Waldo's waldo_commander slot
+// to this instance.
+//
+// The commander holds the robot lease of each robot it drives: a hand's
+// first target for a robot takes the lease and stops the moves in flight on
+// the robot, and the commander releases the lease after the release burst of
+// the last hand on that robot. Its fleet target follows the fleet listing
+// (changes) and holds the leases (lease); it drives only the robots of the
+// listing.
+{
+  peppy_schema: "launcher_fragment/v1",
+  deployments: [
+    {
+      source: { name: "waldo_commander", tag: "v1" },
+      instances: [
+        {
+          instance_id: "waldo_commander_inst",
+          framework: { clock: "simulation" },
+          links: { hand_targets: ["simulation_inst"] },
+          daemon_scopes: { fleet: { members: ["changes", "lease"] } },
+        },
+      ],
+    },
+  ],
+
+  constraints: [
+    { when: { stack_commander: "waldo_commander" },
+      requires: [{ simulation: "waldo" }],
+      reason: "waldo_commander leads from the hand_targets of Waldo's \"Start camera\" panel, which only waldo implements; launch with waldo, or with xr_commander for the stack's headset" },
+  ],
+}

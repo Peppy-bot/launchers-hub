@@ -127,7 +127,7 @@ peppy stack join openarm:delta --with openarm_v2,web_commander,ai_brain_vla
 peppy stack join openarm:echo --with openarm_v2,ker_commander
 ```
 
-The default web commander streams joint setpoints. `robot_commander=none` gives the robot no commander of its own. If the stack runs the headset, the headset drives the robot, streaming end-effector poses to the backbone in pose mode; otherwise only actions move it. The `robot_commander` axis declares `role: "robot_commander"`, so the fleet listing gives the option of each copy as the robot commander of that robot: the browser panel or the KER drives its robot outside the leases and the halt of the stack. The headset is not a robot commander. The headset drives one robot at a time: the one chosen on its page or, until one is chosen, the first robot that paired, which it keeps until that robot leaves. MCP drives the robot by name, under any commander, on the stack's `robot_control:v1` endpoint, the robots' own surface, where every call names its robot: the robot's identity, the backbone's discrete motion actions, its limb state and collision readout, where it carries its sensors and where its frames stand, where its design lets it work, on a physical robot its drivers' motor health and alerts as resources, and the cameras of the copy's rig, their latest frames and the chest's depth as resources and their stream info, exposure, gain and white balance as tools.
+The default web commander streams joint setpoints. `robot_commander=none` gives the robot no commander of its own. If the stack runs its commander, the headset or, under Waldo, the Waldo commander, that commander drives the robot, streaming end-effector poses to the backbone in pose mode; otherwise only actions move it. The `robot_commander` axis declares `role: "robot_commander"`, so the fleet listing gives the option of each copy as the robot commander of that robot: the browser panel or the KER drives its robot outside the leases and the halt of the stack. Neither stack commander is a robot commander. The headset drives one robot at a time: the one chosen on its page or, until one is chosen, the first robot that paired, which it keeps until that robot leaves. MCP drives the robot by name, under any commander, on the stack's `robot_control:v1` endpoint, the robots' own surface, where every call names its robot: the robot's identity, the backbone's discrete motion actions, its limb state and collision readout, where it carries its sensors and where its frames stand, where its design lets it work, on a physical robot its drivers' motor health and alerts as resources, and the cameras of the copy's rig, their latest frames and the chest's depth as resources and their stream info, exposure, gain and white balance as tools.
 
 The endpoint is the launcher's `robot_control` axis, deployed by `simulation_mcp`
 and selected with `--with robot_control` on the other launchers. Every robot beside
@@ -372,14 +372,14 @@ robots' endpoint. With or without it, the operator halts the stack with
 The backbone follows exactly one kind of upstream arm command, named by its required `upstream_mode` argument, and subscribes only that kind of arm slot (gripper and posture slots are read under either mode):
 
 - `"joints"` - `openarm_web_commander` (the browser panel) streams joint setpoints on `joint_link`. The commander every robot fragment deploys. `openarm_ker` (the KER leader) streams them the same way.
-- `"pose"` - the stack's headset, `xr_commander`, streams an end-effector pose per hand on `pose_link`, and the backbone solves it. The robot file selects the mode and pairs the pose and gripper sockets into the headset's slots when the stack runs the headset and the copy's `robot_commander` is `none`.
-- Nobody streams - `robot_commander=none` with no headset in the stack: discrete actions alone drive the backbone, the whole-robot posture moves and the per-limb arm and gripper moves the `robot_control` endpoint exposes as tools and the brain sends. `upstream_mode` stays `"joints"`, all six leader sockets keep their vacancies, and the governor keeps its launch-time band, enable, and EE-speed cap for the whole session, as under the headset.
+- `"pose"` - the stack's headset, `xr_commander`, streams an end-effector pose per hand on `pose_link`, and the backbone solves it. The robot file selects the mode and pairs the pose and gripper sockets into the headset's slots when the stack runs the headset and the copy's `robot_commander` is `none`. On a simulated OpenArm under Waldo, the Waldo commander, `waldo_commander`, streams the same way toward the target of each of the operator's hands that Waldo's "Start camera" panel tracks, and `openarm_sim` pairs the same sockets into its slots when the stack runs it and the copy's `robot_commander` is `none`.
+- Nobody streams - `robot_commander=none` with no headset or Waldo commander in the stack: discrete actions alone drive the backbone, the whole-robot posture moves and the per-limb arm and gripper moves the `robot_control` endpoint exposes as tools and the brain sends. `upstream_mode` stays `"joints"`, all six leader sockets keep their vacancies, and the governor keeps its launch-time band, enable, and EE-speed cap for the whole session, as under the headset.
 
-The backbone comes up with every leader socket vacant and `governor_control` unproduced; the robot file releases the sockets the selected leader drives (the panel and the KER the four joint sockets, the panel binding `governor_control` too), and under the stack's headset with `robot_commander` `none` switches the backbone to pose mode and pairs the pose and gripper sockets into the headset's slots by side.
+The backbone comes up with every leader socket vacant and `governor_control` unproduced; the robot file releases the sockets the selected leader drives (the panel and the KER the four joint sockets, the panel binding `governor_control` too), and under the stack's headset or Waldo commander with `robot_commander` `none` switches the backbone to pose mode and pairs the pose and gripper sockets into that commander's slots by side.
 
 One or the other, never both: a backbone reading two command authorities for one arm is not a state the mode can express. An arm slot of the kind the mode does *not* name would never be read, so linking one refuses the launch, naming every offending slot.
 
-A copy the headset leads and a `ker_commander` copy run without `openarm_web_commander` entirely. `governor_control` is an optional backbone feature, since not every leader can produce it (`xr_commander` is robot-agnostic and the KER produces only motion, so neither ever will): with no producer bound, the governor runs on the backbone's launch-time band, enable, and EE-speed cap for the whole session. To retune, edit the backbone arguments and relaunch, or use the panel.
+A copy the stack's commander leads and a `ker_commander` copy run without `openarm_web_commander` entirely. `governor_control` is an optional backbone feature, since not every leader can produce it (`xr_commander` is robot-agnostic and the KER produces only motion, so neither ever will): with no producer bound, the governor runs on the backbone's launch-time band, enable, and EE-speed cap for the whole session. To retune, edit the backbone arguments and relaunch, or use the panel.
 
 Recording adds `lerobot_recorder` (see the recorder's README in nodes-hub for the dataset workflow). The `cameras` option adds the three cameras, whose device paths come from `rules/99-openarm-cameras.rules` (install it per the file's header); the stack's headset retunes the chest camera's depth for in-headset panels when it leads the copy.
 
@@ -388,8 +388,10 @@ Recording adds `lerobot_recorder` (see the recorder's README in nodes-hub for th
 `openarm_simulation.json5` runs the simulation as the stack and the robot
 as a copy. The file deploys Waldo and `alpha`, a v2 with the browser
 commander; `--join OPTION:NAME` names another robot at launch,
-`--with robot_control` serves the robots' MCP endpoint and `--with
-xr_commander` runs the stack's headset:
+`--with robot_control` serves the robots' MCP endpoint, `--with
+xr_commander` runs the stack's headset and, under Waldo, `--with
+waldo_commander` runs the Waldo commander, which leads from the operator's
+hands, in its place:
 
 ```sh
 peppy stack launch openarm_simulation                                   # Waldo and alpha
@@ -407,6 +409,7 @@ The `robot` axis offers the simulated arm robots, so an SO-101
 ```sh
 peppy stack launch openarm_simulation --with isaac_sim,xr_commander   # with the stack's headset
 peppy stack join openarm_sim:bravo --with robot_commander=none        # bravo, led by the headset
+peppy stack launch openarm_simulation --with waldo_commander,alpha.robot_commander=none   # alpha led by the operator's hands
 peppy stack join openarm_sim:charlie --with openarm_v1
 peppy stack join so101_sim:charlo                                     # an SO-101 beside the OpenArm alpha
 peppy stack join openarm_sim:delta --with ker_commander               # the KER against a simulated follower
@@ -463,9 +466,13 @@ robots' names, the daylight panel, the "Start camera" panel, the headset panel, 
 contact points and dark mode buttons, the viewer's controls, and the card of
 an object or a robot (Waldo's `plugins/README.md` says which plugin shows
 each, and where). With
-`hand_teleop`, webcam hand tracking drives an arm of the robot
-the panel chooses (the first standing when none is chosen), ahead of that
-robot's pairing while a hand is tracked. With `headset_teleop`, the panel
+`hand_teleop`, webcam hand tracking gives the target of each tracked hand
+for the robot the panel chooses (until one is chosen, the first by name of
+the robots the Waldo commander drives), and the Waldo commander, `waldo_commander_inst`, bound into the simulation's
+`waldo_commander` slot when the launch runs it, leads that robot's arms and
+grippers toward it, by side; the panel offers the robots the commander
+drives.
+With `headset_teleop`, the panel
 shows the stack's headset, bound into the simulation's `headsets` slot
 when the launch runs one: **Send to headset**, which sends the headset's
 page to the headset over Meta's Web Launch, the page's URL and how to open

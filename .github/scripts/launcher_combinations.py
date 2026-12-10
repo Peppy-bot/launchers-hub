@@ -14,6 +14,8 @@ CI.
 
 scope decides what a change can reach from the files it touches: every
 combination, the combinations whose resolved plan the change moves, or
+nothing. A change to metadata alone (the code owners, the other workflows,
+the review, agent and editor settings, documentation and the licence) reaches
 nothing. A launcher's description is prose that no launch reads, so the
 resolved plan leaves it out, and a change to it alone moves no plan.
 
@@ -39,13 +41,16 @@ where an `any_of` has a set of two variables or more, one that holds that
 set in part beside the other sets, which must be refused too. A launcher
 whose joins alone need launch variables has no such launch. One planned
 launch of a launcher holds the first set of each `any_of` it needs, so each
-`any_of` comes up once through its first set.
+`any_of` comes up once through its first set. It splits the plan into
+shards, each launched by a job of its own, and keeps together the launches
+of one launcher under one simulation engine, which build the same node
+images.
 
-launch runs the refused launches first, each without the launch variables it
-needs, or with a set held in part: each must be refused, with a message that
-names every variable it lacks, and that says that a set is held in part
-where one is, and must leave the stack's nodes as they were, so it added and
-built none.
+launch takes one shard of the plan. It runs the refused launches first,
+each without the launch variables it needs, or with a set held in part:
+each must be refused, with a message that names every variable it lacks,
+and that says that a set is held in part where one is, and must leave the
+stack's nodes as they were, so it added and built none.
 
 It then runs the planned launches one after the other on the running daemon,
 resetting the stack between them, holds each joined copy to the instances
@@ -59,10 +64,12 @@ The JSON5 subset reader reports unsupported syntax with its file and line.
 """
 
 import argparse
+import collections
 import contextlib
 import enum
 import itertools
 import json
+import math
 import os
 import posixpath
 import re
@@ -70,12 +77,13 @@ import subprocess
 import sys
 import time
 from dataclasses import asdict, dataclass, field
+from pathlib import PurePosixPath
 
 # peppy's own cross-combination check refuses to enumerate a selection space
 # larger than this (daemon-config-internal, COMBINATION_CEILING); the CI holds
 # itself to the same ceiling so a launcher peppy's check escalates is escalated
 # here too rather than launching combinations for hours.
-COMBINATION_CEILING = 8192
+COMBINATION_CEILING = 16384
 
 # Both constraint refusals (`... requires ..., which this selection (...) does
 # not satisfy` and `... forbids ..., which this selection (...) has`) carry this
@@ -1038,12 +1046,60 @@ def command_enumerate(root):
 # ---------------------------------------------------------------------------
 
 
+#: The files under .github that .github/workflows/tests.yml runs or reads:
+#: the workflow, the lockfile that pins the commits of its actions, its
+#: scripts, the local actions and the skip file. A name that ends with `/` is
+#: a directory.
+TEST_HARNESS = (
+    ".github/workflows/tests.yml",
+    ".github/workflows/actions.lock",
+    ".github/scripts/",
+    ".github/actions/",
+    ".github/unlaunchable-nodes.json5",
+)
+
+#: The directories of review, agent and editor settings, at any depth.
+METADATA_DIRECTORIES = {".claude", ".opencodereview", ".vscode"}
+
+#: The files that no launch and no check reads, by their lowercase name: the
+#: licence, the notice and the MCP settings of the agents. A Markdown file is
+#: metadata too. `.gitignore` is not: `peppy repo index` reads it.
+METADATA_FILES = {"license", "license.txt", "notice", "notice.txt", ".mcp.json"}
+
+
+def is_test_harness(path):
+    """Whether the test workflow runs or reads the file at `path`."""
+    return any(
+        path.startswith(entry) if entry.endswith("/") else path == entry
+        for entry in TEST_HARNESS
+    )
+
+
+def is_metadata(path):
+    """Whether a file outside every launcher is one that no launch and no
+    check reads.
+
+    Under .github, each file is metadata but the test harness: the code
+    owners, the templates and the other workflows. Outside it, documentation,
+    the licence and the review, agent and editor settings are. Each other
+    file is not, so a file that no rule names puts every combination in
+    scope.
+    """
+    if path.startswith(".github/"):
+        return not is_test_harness(path)
+    parts = PurePosixPath(path).parts
+    if METADATA_DIRECTORIES.intersection(parts):
+        return True
+    name = parts[-1].lower()
+    return name.endswith(".md") or name in METADATA_FILES
+
+
 class ScopeKind(enum.Enum):
     #: Every combination of every launcher.
     EVERYTHING = "everything"
     #: The combinations whose resolved plan differs from the base tree's.
     CHANGED = "changed"
-    #: No combination: the change touches documentation alone.
+    #: No combination: the change touches metadata alone.
     NOTHING = "nothing"
 
 
@@ -1064,21 +1120,21 @@ def classify_scope(changed_files, launcher_files):
     A launcher's whole behavior is the plan its combinations resolve to, so
     a change confined to launcher files reaches exactly the combinations
     whose plan it moves. Nothing narrower can be proven safe for a file
-    outside every launcher, so it selects every combination, except a
-    Markdown file, which nothing launches.
+    outside every launcher, so it selects every combination, except
+    metadata (see `is_metadata`), which nothing launches.
     """
     if changed_files is None:
         return Scope(ScopeKind.EVERYTHING, "no pull request diff narrows this run", ())
     if not changed_files:
         return Scope(ScopeKind.EVERYTHING, "the pull request's diff names no file", ())
     outside = [file for file in changed_files if file not in launcher_files]
-    unknown = [file for file in outside if not file.lower().endswith(".md")]
+    unknown = [file for file in outside if not is_metadata(file)]
     if unknown:
         return Scope(ScopeKind.EVERYTHING, f"`{unknown[0]}` is outside every launcher", ())
     if len(outside) == len(changed_files):
         return Scope(
             ScopeKind.NOTHING,
-            "this pull request changes only documentation outside every launcher",
+            "this pull request changes only metadata outside every launcher",
             (),
         )
     return Scope(
@@ -1089,11 +1145,40 @@ def classify_scope(changed_files, launcher_files):
     )
 
 
-def read_changed_files(path):
-    if path is None:
+def read_pull_request(base_sha, base_root):
+    """The files a pull request changes against the commit it branched from,
+    with the tree of that commit extracted at `base_root`, so the plan can
+    resolve the same combinations in both trees and keep the ones that
+    differ. `None` outside a pull request (no `base_sha`), and when the base
+    cannot be found or read: the run then covers every combination.
+
+    With no rename detection, a moved or deleted file counts at its old path
+    too.
+    """
+    if not base_sha:
         return None
-    with open(path, encoding="utf-8") as handle:
-        return [line.rstrip("\n") for line in handle if line.strip()]
+
+    def run(command, **options):
+        return subprocess.run(command, check=True, capture_output=True, **options).stdout
+
+    try:
+        base = run(["git", "merge-base", base_sha, "HEAD"], text=True).strip()
+        diff = run(["git", "diff", "--no-renames", "--name-only", base, "HEAD"], text=True)
+        archive = run(["git", "archive", base])
+        os.makedirs(base_root, exist_ok=True)
+        run(["tar", "-x", "-C", str(base_root)], input=archive)
+    except subprocess.CalledProcessError as error:
+        reason = os.fsdecode(error.stderr or b"").strip() or str(error)
+    except OSError as error:
+        reason = str(error)
+    else:
+        return [line for line in diff.splitlines() if line]
+    print(
+        f"::warning::could not read the pull request's base, so this run covers every "
+        f"combination: {reason}",
+        flush=True,
+    )
+    return None
 
 
 def write_scope(scope, path):
@@ -1116,22 +1201,71 @@ SCOPE_HEADLINES = {
     ScopeKind.NOTHING: "Running nothing",
 }
 
+#: Fragment that brings the workflow director into a launcher. Any change to a
+#: launcher or fragment composing it triggers the workflow bundle end-to-end job.
+WORKFLOW_CONTROL_FRAGMENT = "mcp/fragments/workflow_control.json5"
 
-def command_scope(root, changed_files_path, base_root, scope_path):
+
+def workflow_launcher_files(root, base_root=None):
+    """Repository-relative paths belonging to launchers that reference workflow_control."""
+    files = set()
+    for launcher in read_inventory(root):
+        if WORKFLOW_CONTROL_FRAGMENT in launcher.files:
+            files |= launcher.files
+    if base_root is not None:
+        for launcher in read_base_inventory(base_root):
+            if WORKFLOW_CONTROL_FRAGMENT in launcher.files:
+                files |= launcher.files
+    return files
+
+
+def workflow_e2e_needed(scope, workflow_files):
+    """Whether the workflow bundle end-to-end check must run for `scope`."""
+    if scope.kind is ScopeKind.EVERYTHING:
+        return True
+    if scope.kind is ScopeKind.CHANGED:
+        return any(path in workflow_files for path in scope.changed)
+    return False
+
+
+def set_touches_sibling(resolved_set_json):
+    """Whether `hub-ci-peppy`'s `set` output includes a non-default branch in peppy or a sibling hub."""
+    if not resolved_set_json or not resolved_set_json.strip():
+        return False
+    try:
+        data = json.loads(resolved_set_json)
+    except ValueError:
+        return False
+    peppy = data.get("peppy") or {}
+    if peppy.get("ref") not in (None, "dev"):
+        return True
+    for hub_name, entry in (data.get("hubs") or {}).items():
+        if hub_name == "launchers-hub":
+            continue
+        if isinstance(entry, dict) and entry.get("ref") not in (None, "main", "checkout"):
+            return True
+    return False
+
+
+def command_scope(root, changed_files, base_root, scope_path):
+    """Write the scope of a change to `scope_path`, the run summary and the
+    step outputs: `any`, whether anything is planned, and `workflow_e2e`.
+    `base_root` holds the base tree of a pull request, `None` outside one."""
     launcher_files = set()
     for launcher in read_inventory(root):
         launcher_files |= launcher.files
     if base_root is not None:
         for launcher in read_base_inventory(base_root):
             launcher_files |= launcher.files
-    scope = classify_scope(read_changed_files(changed_files_path), launcher_files)
+    scope = classify_scope(changed_files, launcher_files)
     write_scope(scope, scope_path)
 
     headline = f"{SCOPE_HEADLINES[scope.kind]}: {scope.reason}."
     print(headline)
     append_to_env_file("GITHUB_STEP_SUMMARY", f"\n{headline}\n")
     planned = "false" if scope.kind is ScopeKind.NOTHING else "true"
-    append_to_env_file("GITHUB_OUTPUT", f"any={planned}\n")
+    workflow_e2e = "true" if workflow_e2e_needed(scope, workflow_launcher_files(root, base_root)) else "false"
+    append_to_env_file("GITHUB_OUTPUT", f"any={planned}\nworkflow_e2e={workflow_e2e}\n")
 
 
 def append_to_env_file(variable, text):
@@ -1863,6 +1997,109 @@ def read_plan(path):
     )
 
 
+# ---------------------------------------------------------------------------
+# shards: the plan split between the jobs that launch it
+# ---------------------------------------------------------------------------
+
+# The launch job runs as shards, each on a runner of its own, so that no
+# runner runs for the whole plan: AWS interrupts a spot instance that runs
+# for 30 minutes or more about 6 times as often, per job, as one that runs
+# for 5 to 15. The split is an estimate, in minutes, from the launch jobs
+# that ran each launch of a full plan one after the other on one runner.
+#
+# A shard builds the node images of its launches itself, so the launches
+# that share their images stay in one shard: the launches of one launcher
+# under one simulation engine are one group. The first launch of a group
+# builds the images of the group, which took from 2 to 20 minutes in each
+# measured run, and each launch after it takes from 0.3 to 0.5 minutes. A
+# refused launch builds nothing, but counts as a launch.
+GROUP_MINUTES = 6
+LAUNCH_MINUTES = 0.5
+# The estimate that one shard holds at most, where the number of groups
+# and MAX_SHARDS permit. A shard also pays for its setup (the peppy
+# install, the hub clones, the daemon boot), which is a few minutes.
+SHARD_TARGET_MINUTES = 25
+# Each shard is a runner and a sticky disk of its own, so the number of
+# shards is limited. A full plan estimates from 160 to 180 minutes, in 13
+# groups: 7 or 8 shards keep it near the target.
+MAX_SHARDS = 8
+
+# The launch word whose option names the simulation engine of a launch.
+SIMULATION_AXIS = "simulation"
+
+
+def shard_group(launch):
+    """The group of a launch, planned or refused: its launcher and the
+    simulation engine its words select, empty where they select none."""
+    engine = next(
+        (
+            option
+            for axis, _, option in (word.partition("=") for word in launch.words.split(","))
+            if axis == SIMULATION_AXIS
+        ),
+        "",
+    )
+    return launch.launcher, engine
+
+
+def group_minutes(plan):
+    """The estimate of each group of `plan`, group to minutes."""
+    launches = collections.Counter(shard_group(entry) for entry in plan.refused + plan.launches)
+    return {group: GROUP_MINUTES + LAUNCH_MINUTES * count for group, count in launches.items()}
+
+
+def shard_count(plan):
+    """How many shards launch `plan`: enough to keep each near
+    SHARD_TARGET_MINUTES, one at least, and at most MAX_SHARDS and one for
+    each group. An empty plan has no shard."""
+    minutes = group_minutes(plan)
+    if not minutes:
+        return 0
+    wanted = math.ceil(sum(minutes.values()) / SHARD_TARGET_MINUTES)
+    return max(1, min(MAX_SHARDS, len(minutes), wanted))
+
+
+def split_plan(plan, count):
+    """`plan` split into `count` plans, one for each shard. Each group goes
+    whole to the shard with the lowest estimate so far, the group with the
+    highest estimate first; between equals, the group with the lowest key
+    goes first, to the shard with the lowest index. So the same plan always
+    gives the same split. Each shard keeps the order of the plan, so it runs
+    its refused launches first, on a stack that holds no launch yet. Where
+    `count` is above the number of groups, the shards past them are empty."""
+    minutes = group_minutes(plan)
+    loads = [0.0] * count
+    shard_of = {}
+    for group in sorted(minutes, key=lambda group: (-minutes[group], group)):
+        shard = min(range(count), key=lambda index: (loads[index], index))
+        loads[shard] += minutes[group]
+        shard_of[group] = shard
+    shards = [Plan([], []) for _ in range(count)]
+    for entry in plan.refused:
+        shards[shard_of[shard_group(entry)]].refused.append(entry)
+    for entry in plan.launches:
+        shards[shard_of[shard_group(entry)]].launches.append(entry)
+    return shards
+
+
+def shards_summary(shards):
+    """The run summary's account of the split: for each shard, its
+    launches, its groups and its estimate."""
+    rows = []
+    for index, shard in enumerate(shards):
+        minutes = group_minutes(shard)
+        groups = ", ".join(
+            f"{launcher} ({engine})" if engine else launcher for launcher, engine in sorted(minutes)
+        )
+        rows.append((
+            str(index),
+            str(len(shard.refused) + len(shard.launches)),
+            groups,
+            f"{sum(minutes.values()):g} min",
+        ))
+    return markdown_table("Launch shards", ("shard", "launches", "groups", "estimate"), rows)
+
+
 def candidates_in_scope(scope, inventory, resolutions, base_root, skips):
     """The combinations a run of this scope plans. A changed scope reaches the
     launchers whose files hold a changed file: the base tree resolves those
@@ -1934,16 +2171,23 @@ def command_plan(root, scope_path, base_root, skips_path, plan_path):
     refused = refused_launches(
         candidates, resolutions, {launch.launcher for launch in launches}
     )
-    write_plan(Plan(refused, launches), plan_path)
+    plan = Plan(refused, launches)
+    write_plan(plan, plan_path)
+    count = shard_count(plan)
 
     append_to_env_file(
         "GITHUB_STEP_SUMMARY",
         plan_summary(
             candidates, in_scope, resolutions, by_key, selected, units_by_key, unprovable
         )
-        + refused_summary(refused),
+        + refused_summary(refused)
+        + (shards_summary(split_plan(plan, count)) if launches else ""),
     )
-    append_to_env_file("GITHUB_OUTPUT", f"launches={'true' if launches else 'false'}\n")
+    append_to_env_file(
+        "GITHUB_OUTPUT",
+        f"launches={'true' if launches else 'false'}\n"
+        f"shards={json.dumps(list(range(count)))}\n",
+    )
 
 
 def launches_of(selected, by_key, resolutions, variables):
@@ -2516,11 +2760,14 @@ def launch_all(launches, run, stand_times):
     return outcomes
 
 
-def command_launch(plan_path, clock=time.monotonic):
-    """The refused launches of the plan first, on the daemon whose stack
-    holds no launch yet, then its launches."""
+def command_launch(plan_path, shard, shards, clock=time.monotonic):
+    """The launches of shard `shard` of the plan split into `shards`: its
+    refused launches first, on the daemon whose stack holds no launch yet,
+    then its launches."""
+    if not 0 <= shard < shards:
+        raise SystemExit(f"shard {shard} is not one of the {shards} shards of the plan")
     stand_times = StandTimes(clock)
-    plan = read_plan(plan_path)
+    plan = split_plan(read_plan(plan_path), shards)[shard]
     outcomes = launch_all(plan.refused + plan.launches, run_peppy, stand_times)
     rows = [
         (outcome.label, f"{outcome.status.value} {sanitize(outcome.detail)}".strip())
@@ -2529,7 +2776,8 @@ def command_launch(plan_path, clock=time.monotonic):
     passed = sum(outcome.status in (Status.PASSED, Status.REFUSED) for outcome in outcomes)
     append_to_env_file(
         "GITHUB_STEP_SUMMARY",
-        f"\n{passed} of {len(outcomes)} launches went as planned.\n"
+        f"\nShard {shard} of the {shards} shards: "
+        f"{passed} of {len(outcomes)} launches went as planned.\n"
         + markdown_table("Launches", ("combination", "result"), rows)
         + stand_summary(stand_times.times),
     )
@@ -2550,8 +2798,12 @@ def main():
         "scope", help="decide what a change can reach, from the files it touches"
     )
     scope_parser.add_argument("--root", default=".")
-    scope_parser.add_argument("--changed-files", help="the pull request's changed files, one per line")
-    scope_parser.add_argument("--base-root", help="the tree the pull request branched from")
+    scope_parser.add_argument(
+        "--base-sha", default="", help="the base commit of the pull request, empty outside one"
+    )
+    scope_parser.add_argument(
+        "--base-root", required=True, help="where to extract the tree the pull request branched from"
+    )
     scope_parser.add_argument("--scope", required=True, help="where to write the decision")
 
     plan_parser = subcommands.add_parser(
@@ -2567,17 +2819,21 @@ def main():
         "launch", help="launch every planned combination start to end on the running daemon"
     )
     launch_parser.add_argument("--plan", required=True, help="the launches `plan` wrote")
+    launch_parser.add_argument("--shard", type=int, required=True, help="the shard this job launches, from 0")
+    launch_parser.add_argument("--shards", type=int, required=True, help="how many shards launch the plan")
 
     args = parser.parse_args()
     try:
         if args.command == "enumerate":
             command_enumerate(args.root)
         elif args.command == "scope":
-            command_scope(args.root, args.changed_files, args.base_root, args.scope)
+            changed_files = read_pull_request(args.base_sha, args.base_root)
+            base_root = args.base_root if changed_files is not None else None
+            command_scope(args.root, changed_files, base_root, args.scope)
         elif args.command == "plan":
             command_plan(args.root, args.scope, args.base_root, args.skips, args.plan)
         else:
-            command_launch(args.plan)
+            command_launch(args.plan, args.shard, args.shards)
     except Json5Error as error:
         print(f"error: {error}", file=sys.stderr)
         raise SystemExit(1)

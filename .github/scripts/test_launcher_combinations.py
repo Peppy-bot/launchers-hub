@@ -1394,6 +1394,14 @@ class CombinationsTests(unittest.TestCase):
         self.assertIn("hand_teleop", arguments["plugins"].split(","))
         self.assertNotIn("adjustments", waldo)
 
+    def test_waldos_fragment_leaves_the_drive_panel_out_of_its_plugins(self):
+        # Waldo's page shows no drive panel: drive_controls is out of the
+        # fragment's plugins, and listing it there shows the stick's panel.
+        root = Path(__file__).resolve().parents[2]
+        waldo = combinations.load_json5(root / "simulation/fragments/waldo.json5", "waldo")
+        plugins = instance_of(waldo, "simulation_inst")["arguments"]["plugins"].split(",")
+        self.assertNotIn("drive_controls", plugins)
+
     def test_a_launcher_that_sets_a_pinned_waldo_argument_is_caught(self):
         # The guard reads a launcher's top level and its robot options alike,
         # for each argument the Waldo fragment pins.

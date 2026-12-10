@@ -173,7 +173,9 @@ same way: the stick's first deflection of a base takes its robot's lease
 and stops the moves in flight on it, and the commander releases the lease
 once neither the hands nor the stick drive the robot and the last release
 burst on it ended. `peppy stack join botshare_sim:india` joins a base it
-leads. The Waldo commander runs under Waldo alone; a launch under another
+leads. Waldo's drive panel, with its stick, shows once `drive_controls` is
+listed in the plugins of Waldo's fragment,
+[simulation/fragments/waldo.json5](../simulation/fragments/waldo.json5). The Waldo commander runs under Waldo alone; a launch under another
 simulation is refused.
 
 ### The brain of each OpenArm

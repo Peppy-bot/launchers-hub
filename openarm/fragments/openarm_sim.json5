@@ -21,7 +21,7 @@
           // The governor band is a required node argument, as is the
           // startup EE-speed cap; the web panel streams live caps.
           arguments: {
-            // Joint-led command pairings; the headset adjustment selects pose mode.
+            // Joint-led command pairings; each stack commander's entry selects pose mode.
             upstream_mode: "joints",
             control_rate_hz: 100,
             // Match the limbs' measured-state cadence.
@@ -41,11 +41,12 @@
             lookup_timeout_s: 0.1,
             // Below the 2 s that each caller of the stop waits, robot.stop's
             // deadline_ms on the robots' MCP endpoint (mcp-hub
-            // robot/robot_control.json5) and the headset's call_timeout_s
-            // (nodes-hub xr_commander/src/xr_commander/fleet.py), by 0.5 s
-            // for the call's round trip, as the botshare base's: a stop the
-            // backbone does not answer gives its own error before its
-            // caller's wait runs out.
+            // robot/robot_control.json5), the headset's call_timeout_s
+            // (nodes-hub xr_commander/src/xr_commander/fleet.py) and the
+            // Waldo commander's CALL_TIMEOUT (nodes-hub
+            // waldo_commander/src/fleet.rs), by 0.5 s for the call's round
+            // trip, as the botshare base's: a stop the backbone does not
+            // answer gives its own error before its caller's wait runs out.
             stop_answer_timeout_s: 1.5,
           },
           links: {
@@ -68,8 +69,9 @@
             // keeps its launch-time band, enable and EE-speed cap. The
             // adjustments below release the sockets the selected leader
             // drives, and the leader pairs into them from its own fragment;
-            // under the stack's headset the backbone pairs its pose and
-            // gripper sockets into the headset in pose mode.
+            // under the stack's commander, the headset or the Waldo
+            // commander, the backbone pairs its pose and gripper sockets into
+            // it in pose mode.
             collision_ctrl: { vacant: "no leader produces governor_control: the launch-time band, enable and EE-speed cap stand" },
             leader_left_arm: { vacant: "no leader streams joint commands: arm moves arrive as limb_motion actions" },
             leader_right_arm: { vacant: "no leader streams joint commands: arm moves arrive as limb_motion actions" },
@@ -185,12 +187,12 @@
       requires: [
         { recorder: "lerobot_recorder" },
         { robot_control: "robot_control" },
-        { teleop: "xr_commander", robot_commander: "none" },
+        { stack_commander: "xr_commander", robot_commander: "none" },
         { brain: ["ai_brain_vla", "vlm_router_brain"] },
       ],
       reason: "the camera rig needs a consumer: select lerobot_recorder, ai_brain_vla or vlm_router_brain, or launch with robot_control (the MCP endpoint lists the cameras), or select robot_commander=none and launch with xr_commander (the headset shows them)" },
     { when: { recorder: "lerobot_recorder" },
-      requires: [{ robot_commander: "web_commander" }, { teleop: "xr_commander", robot_commander: "none" }, { robot_control: "robot_control" }],
+      requires: [{ robot_commander: "web_commander" }, { stack_commander: "xr_commander", robot_commander: "none" }, { robot_control: "robot_control" }],
       reason: "the recorder needs a trigger: select web_commander (its record button), or select robot_commander=none and launch with xr_commander (the headset's record button), or launch with robot_control (recorder.record_episode on the MCP endpoint)" },
     { when: { robot_commander: "ker_commander" },
       requires: [{ model: "openarm_v2" }],
@@ -233,13 +235,26 @@
     // vacant.
     {
       target: "backbone_inst",
-      when: { teleop: "xr_commander", robot_commander: "none" },
+      when: { stack_commander: "xr_commander", robot_commander: "none" },
       set_arguments: { upstream_mode: "pose" },
       set_links: {
         leader_left_arm_pose: "headset_inst/left_arm",
         leader_right_arm_pose: "headset_inst/right_arm",
         leader_left_gripper: "headset_inst/left_gripper",
         leader_right_gripper: "headset_inst/right_gripper",
+      },
+    },
+    // Under the Waldo commander it is led the same way, from the
+    // commander's slots by side.
+    {
+      target: "backbone_inst",
+      when: { stack_commander: "waldo_commander", robot_commander: "none" },
+      set_arguments: { upstream_mode: "pose" },
+      set_links: {
+        leader_left_arm_pose: "waldo_commander_inst/left_arm",
+        leader_right_arm_pose: "waldo_commander_inst/right_arm",
+        leader_left_gripper: "waldo_commander_inst/left_gripper",
+        leader_right_gripper: "waldo_commander_inst/right_gripper",
       },
     },
   ],

@@ -47,7 +47,7 @@
     // xr_commander`: a base running no commander of its own and no navigator
     // pairs into it, and the headset drives the one chosen on its page.
     {
-      name: "teleop",
+      name: "stack_commander",
       cardinality: "zero_or_one",
       options: {
         xr_commander: "teleop/fragments/xr_commander.json5",
@@ -87,10 +87,10 @@
             // and no navigator: the backbone pairs into it (the robot's
             // fragment), and a squeeze stops the base's moves in flight
             // through its robot_stop.
-            { target: "headset_inst", when: { teleop: "xr_commander", robot_commander: "none", navigator: "none" },
+            { target: "headset_inst", when: { stack_commander: "xr_commander", robot_commander: "none", navigator: "none" },
               add_links: { robot_stop: ["backbone_inst"] } },
             // The stack's headset shows the base's camera while it leads it.
-            { target: "headset_inst", when: { teleop: "xr_commander", robot_commander: "none", navigator: "none", camera_rig: "cameras_sim" },
+            { target: "headset_inst", when: { stack_commander: "xr_commander", robot_commander: "none", navigator: "none", camera_rig: "cameras_sim" },
               add_links: { rgbd_cameras: ["base_camera"] } },
           ],
         },
@@ -119,12 +119,12 @@
     // a robot copy runs does, and Waldo's headset panel shows it: the link
     // that opens its page in the headset.
     { target: "headset_inst", set_framework: { clock: "simulation" } },
-    { target: "simulation_inst", when: { simulation: "waldo", teleop: "xr_commander" },
+    { target: "simulation_inst", when: { simulation: "waldo", stack_commander: "xr_commander" },
       add_links: { headsets: ["headset_inst"] } },
     // The headset holds the cameras of the robot it drives at their own
     // rate through Waldo's sensor streams, which render them at 1 Hz while
     // no client holds them.
-    { target: "headset_inst", when: { simulation: "waldo", teleop: "xr_commander" },
+    { target: "headset_inst", when: { simulation: "waldo", stack_commander: "xr_commander" },
       set_links: { sensor_streams: "simulation_inst" } },
   ],
 }

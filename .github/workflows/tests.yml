@@ -838,7 +838,12 @@ jobs:
       # first search or grab is its first call to the provider or the API,
       # and no launch here runs one. So no real key is needed, and a pull
       # request from a fork, which is given no secrets, launches the brain
-      # as well.
+      # as well. The task director of simulation_mcp names a second
+      # `any_of`, ANTHROPIC_API_KEY, else the API's two variables, else
+      # GEMINI_API_KEY: the first launch holds ANTHROPIC_API_KEY as well,
+      # the planner's placeholder, and the others take GEMINI_API_KEY, with
+      # which the director runs and refuses each task. No launch here
+      # starts a task.
       - name: Launch every planned combination start to end
         env:
           GEMINI_API_KEY: launchers-hub-ci-no-provider-call

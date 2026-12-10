@@ -280,6 +280,23 @@ WORKFLOW_ENDPOINT = "workflow_controls_inst"
 #: The launchers whose director and its endpoint read the simulation's clock.
 DIRECTOR_ON_THE_SIMULATION_CLOCK = ["mcp/simulation_mcp.json5", "so101_simulation.json5"]
 DIRECTOR_CLOCK = {"target": [DIRECTOR, WORKFLOW_ENDPOINT], "set_framework": {"clock": "simulation"}}
+#: The task director, which the MCP launcher deploys on its task axis.
+TASK_DIRECTOR = "task_director_inst"
+#: The tasks' MCP endpoint, which the fragment of the task director deploys
+#: beside it.
+TASK_ENDPOINT = "task_controls_inst"
+#: What the MCP launcher writes at its top level for the clock of the task
+#: director and of its endpoint.
+TASK_DIRECTOR_CLOCK = {"target": [TASK_DIRECTOR, TASK_ENDPOINT], "set_framework": {"clock": "simulation"}}
+#: The model keys of the task director, which the `robot_control` option of
+#: the MCP launcher gives it: ANTHROPIC_API_KEY first, for the director's
+#: default models, then the sets of the router brain's `any_of`.
+TASK_DIRECTOR_KEYS = {
+    "target": TASK_DIRECTOR,
+    "set_env_from_launch": {"any_of": [["ANTHROPIC_API_KEY"],
+                                       ["OPENAI_COMPATIBLE_API_BASE", "OPENAI_COMPATIBLE_API_KEY"],
+                                       ["GEMINI_API_KEY"]]},
+}
 #: The contracts of the director of the workflow fragment: the skills of the
 #: brain of a robot, its perception and its manipulation.
 SKILL_CONTRACTS = ["item_perception:v1", "item_manipulation:v1"]
@@ -527,7 +544,7 @@ class FragmentInventoryTests(unittest.TestCase):
             ("teleop/fragments", {"xr_commander.json5", "waldo_commander.json5"}),
             ("simulation/fragments", {"isaac_sim.json5", "mujoco.json5", "waldo.json5",
                                       "web_scene_commander.json5"}),
-            ("mcp/fragments", {"framework_controls.json5", "robot_control.json5",
+            ("mcp/fragments", {"framework_controls.json5", "robot_control.json5", "task_control.json5",
                                "workflow_control.json5", "world_control.json5"}),
             ("common/fragments", {"none.json5"}),
         ]:
@@ -1100,9 +1117,9 @@ class CombinationsTests(unittest.TestCase):
         # The simulation_mcp launcher: the same stacks with the world's
         # endpoint on or off as well (the constraint refuses it off Waldo at
         # resolve; the framework's endpoint comes with the robots' on its
-        # option, so it adds no combination, and the workflows are an axis
-        # of one option, which no launch word selects, so they add none
-        # either), each launched bare, with no
+        # option, so it adds no combination, and the workflows and the
+        # tasks are each an axis of one option, which no launch word
+        # selects, so they add none either), each launched bare, with no
         # robot, naming any one robot at launch, and joined by any robot,
         # plain and under every selection of its axes. The file lists no
         # copy, so no launch word names one. The entries state no commander
@@ -1113,10 +1130,12 @@ class CombinationsTests(unittest.TestCase):
         robot_control = combos("simulation_mcp")
         self.assertEqual(len(robot_control), stacks * 2 * (1 + 3 + openarm_sim + so101_sim + base_sim))
         self.assertEqual([c for c in robot_control if "workflow_control" in c[2]], [])
+        self.assertEqual([c for c in robot_control if "task_control" in c[2]], [])
         # The planner holds itself to peppy's own ceiling, COMBINATION_CEILING
         # of daemon-config-internal's compose/check.rs, 16384. The file's
-        # selections number more than half of it, so the workflows have one
-        # option and no `none`.
+        # selections number more than half of it, so the workflows and the
+        # tasks each have one option and no `none`: a second option on
+        # either axis would double them past the ceiling.
         self.assertEqual(combinations.COMBINATION_CEILING, 16384)
         self.assertLessEqual(len(robot_control), combinations.COMBINATION_CEILING)
         self.assertGreater(2 * len(robot_control), combinations.COMBINATION_CEILING)
@@ -2099,8 +2118,9 @@ class CombinationsTests(unittest.TestCase):
         self.assertNotIn("adjustments", fragment)
         # Every launcher with robots declares the endpoint, with the
         # framework's endpoint beside it: simulation_mcp as a `one` axis it
-        # deploys, with `none` to switch both off, the others as a
-        # `zero_or_one` axis `--with robot_control` turns on.
+        # deploys, with `none` to switch both off and the model keys of the
+        # task director on its option, the others as a `zero_or_one` axis
+        # `--with robot_control` turns on.
         for path, robots in ROBOT_LAUNCHERS.items():
             with self.subTest(path=path):
                 document = combinations.load_json5(root / path, path)
@@ -2112,6 +2132,7 @@ class CombinationsTests(unittest.TestCase):
                 own = "fragments/" if deployed else "mcp/fragments/"
                 options = {"robot_control": {"fragments": [f"{own}framework_controls.json5", f"{own}robot_control.json5"]}}
                 if deployed:
+                    options["robot_control"]["adjustments"] = [TASK_DIRECTOR_KEYS]
                     options["none"] = f"{prefix}common/fragments/none.json5"
                 self.assertEqual(axes["robot_control"]["options"], options)
                 self.assertEqual(combinations.option_entries(document, path).get("robot_control"), "robot_control" if deployed else None)
@@ -2160,6 +2181,7 @@ class CombinationsTests(unittest.TestCase):
                     ([RENDERING_ON] if path == "mcp/simulation_mcp.json5" else [])
                     + [SERVER_CLOCK]
                     + ([DIRECTOR_CLOCK] if path in DIRECTOR_ON_THE_SIMULATION_CLOCK else [])
+                    + ([TASK_DIRECTOR_CLOCK] if path == "mcp/simulation_mcp.json5" else [])
                     + ([DIRECTOR_ALLOWS_THE_LIMBS] if path == "so101_simulation.json5" else [])
                     + HEADSET_WIRING
                     + (WALDO_COMMANDER_WIRING if path in WALDO_COMMANDER_LAUNCHERS else [])
@@ -2268,6 +2290,51 @@ class CombinationsTests(unittest.TestCase):
                 document = combinations.load_json5(root / path, path)
                 self.assertNotIn("workflow_control", [axis["name"] for axis in document["components"]])
 
+    def test_the_task_axis_deploys_the_director_and_its_endpoint(self):
+        root = Path(__file__).resolve().parents[2]
+        fragment = combinations.load_json5(root / "mcp/fragments/task_control.json5", "task_control")
+        director, endpoint = fragment["deployments"]
+        self.assertEqual(director["source"], {"name": "task_director", "tag": "v1"})
+        instance, = director["instances"]
+        # The director finds its robots in the fleet listing, reads their
+        # contracts, leases them and asks the move check: no link to a robot,
+        # and no core_node, so it runs on the coordinator. It keeps its
+        # records on the coordinator's disk, and its models stay at the
+        # node's defaults.
+        self.assertEqual(instance, {
+            "instance_id": TASK_DIRECTOR,
+            "arguments": {"runs_root": "/var/tmp/peppy_task_director"},
+            "daemon_scopes": {"fleet": {"members": ["list", "contract", "changes", "lease", "check_move"]}},
+        })
+        self.assertNotIn("adjustments", fragment)
+        self.assertEqual(endpoint["source"], {"exposures": ["task_controls:v1"]})
+        self.assertEqual(endpoint["instances"], [
+            {"instance_id": TASK_ENDPOINT, "arguments": {"port": 8905}, "links": {"director": TASK_DIRECTOR}}])
+        # simulation_mcp alone carries the axis, deployed, with one option
+        # and no `none`, so no launch word names it.
+        path = "mcp/simulation_mcp.json5"
+        document = combinations.load_json5(root / path, path)
+        self.assertEqual(axis_of(document, "task_control"), {
+            "name": "task_control", "cardinality": "one",
+            "options": {"task_control": "fragments/task_control.json5"}})
+        self.assertEqual(combinations.option_entries(document, path).get("task_control"), "task_control")
+        axis, = [axis for axis in combinations.read_launcher(root, path).axes if axis.name == "task_control"]
+        self.assertTrue(combinations.is_fixed(axis))
+        for other in ["physical.json5", "openarm_simulation.json5", "so101_simulation.json5", "botshare_simulation.json5"]:
+            with self.subTest(path=other):
+                launcher = combinations.load_json5(root / other, other)
+                self.assertNotIn("task_control", [axis["name"] for axis in launcher["components"]])
+        # Every engine runs the director and its endpoint, with the robots'
+        # endpoint and without it; without it the director takes no keys.
+        for engine in ["mujoco", "isaac_sim", "waldo"]:
+            for robot_control in ["robot_control", "none"]:
+                with self.subTest(engine=engine, robot_control=robot_control):
+                    selection = {"simulation": engine, "robot_control": robot_control, "world_control": "none"}
+                    self.assertEqual(stack_refusals(path, **selection), [])
+                    running = stack_instance_ids(path, **selection)
+                    self.assertIn(TASK_DIRECTOR, running)
+                    self.assertIn(TASK_ENDPOINT, running)
+
     def test_physical_runs_the_workflows_unless_a_launch_selects_none(self):
         # The bare launch of physical runs the director and its endpoint and
         # no other instance; `--with workflow_control=none` runs neither.
@@ -2303,7 +2370,7 @@ class CombinationsTests(unittest.TestCase):
         self.assertEqual(
             stack_instance_ids("mcp/simulation_mcp.json5", simulation="mujoco", robot_control="none",
                                world_control="none", stack_commander="none"),
-            ["simulation_inst", DIRECTOR, WORKFLOW_ENDPOINT])
+            ["simulation_inst", DIRECTOR, WORKFLOW_ENDPOINT, TASK_DIRECTOR, TASK_ENDPOINT])
         # The applier of worlds binds the director, which every launch with
         # the world's endpoint thus runs.
         self.assertEqual(stack_refusals("mcp/simulation_mcp.json5"), [])
@@ -3089,14 +3156,14 @@ class CombinationsTests(unittest.TestCase):
         self.assertEqual(axes["simulation"]["cardinality"], "one")
         self.assertEqual(list(axes["simulation"]["options"]), ["mujoco", "isaac_sim", "waldo"])
         # The order is the planner's: it renders launch words axis by axis.
-        self.assertEqual(list(axes), ["simulation", "robot_control", "workflow_control", "world_control", "stack_commander", "robot"])
+        self.assertEqual(list(axes), ["simulation", "robot_control", "workflow_control", "task_control", "world_control", "stack_commander", "robot"])
         self.assertEqual(axes["stack_commander"]["cardinality"], "one")
         self.assertEqual(list(axes["stack_commander"]["options"]), ["xr_commander", "waldo_commander", "none"])
         entries = combinations.option_entries(document, path)
         self.assertEqual(
             {axis: option for axis, option in entries.items() if axis != "robot"},
             {"simulation": "waldo", "robot_control": "robot_control", "workflow_control": "workflow_control",
-             "world_control": "world_control", "stack_commander": "xr_commander"})
+             "task_control": "task_control", "world_control": "world_control", "stack_commander": "xr_commander"})
         # Each robot's entry states, for every copy of the option, no
         # commander of its own and the rendered rig, for the base no
         # navigator, and for the OpenArm the

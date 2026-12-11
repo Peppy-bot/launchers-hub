@@ -2448,11 +2448,11 @@ class CombinationsTests(unittest.TestCase):
         self.assertEqual(deployment["source"], {"exposures": ["framework_controls:v1"]})
         # A port of its own beside the robots' endpoint (8900) and the
         # world's (8902). Its two targets are daemon targets, so it takes no
-        # link; it declares no core_node, since an instance serving a daemon
-        # target runs on the coordinator, and no clock, since it waits on the
-        # daemon and not on the simulation. The fragment scopes the fleet
-        # target to the fleet listing and the halt: an MCP client clears no
-        # halt, the command line does.
+        # link; it declares no core_node, since an instance whose daemon
+        # target changes the stack runs on the coordinator, and no clock,
+        # since it waits on the daemon and not on the simulation. The
+        # fragment scopes the fleet target to the fleet listing and the halt:
+        # an MCP client clears no halt, the command line does.
         self.assertEqual(deployment["instances"], [
             {"instance_id": "framework_controls_inst", "arguments": {"port": 8903},
              "daemon_scopes": {"fleet": {"members": ["list", "halt"]}}}])

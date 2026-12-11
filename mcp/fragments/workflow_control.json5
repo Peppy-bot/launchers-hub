@@ -12,9 +12,10 @@
 // item_manipulation, the skills of the brain of a robot. limb_motion is not
 // one of them: a workflow commands the skills of a robot, not its arm and
 // gripper moves. The director declares no
-// core_node, so it runs on the coordinator, as an instance serving a daemon
-// target must. It keeps the journal of each run in journal_root, a directory
-// of the coordinator's disk that outlives its container and each launch.
+// core_node, so it runs on the coordinator, as an instance whose daemon
+// target changes the stack must: the scope of its fleet target names lease.
+// It keeps the journal of each run in journal_root, a directory of the
+// coordinator's disk that outlives its container and each launch.
 //
 // Three launchers compose this fragment on a workflow_control axis.
 // simulation_mcp deploys it as the one option of the axis, so every launch

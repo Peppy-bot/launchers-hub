@@ -2448,11 +2448,11 @@ class CombinationsTests(unittest.TestCase):
         self.assertEqual(deployment["source"], {"exposures": ["framework_controls:v1"]})
         # A port of its own beside the robots' endpoint (8900) and the
         # world's (8902). Its two targets are daemon targets, so it takes no
-        # link; it declares no core_node, since an instance serving a daemon
-        # target runs on the coordinator, and no clock, since it waits on the
-        # daemon and not on the simulation. The fragment scopes the fleet
-        # target to the fleet listing and the halt: an MCP client clears no
-        # halt, the command line does.
+        # link; it declares no core_node, since an instance whose daemon
+        # target changes the stack runs on the coordinator, and no clock,
+        # since it waits on the daemon and not on the simulation. The
+        # fragment scopes the fleet target to the fleet listing and the halt:
+        # an MCP client clears no halt, the command line does.
         self.assertEqual(deployment["instances"], [
             {"instance_id": "framework_controls_inst", "arguments": {"port": 8903},
              "daemon_scopes": {"fleet": {"members": ["list", "halt"]}}}])
@@ -2466,8 +2466,9 @@ class CombinationsTests(unittest.TestCase):
                 references = combinations.read_launcher(root, path).references
                 self.assertIn("mcp/fragments/framework_controls.json5", references)
         # Each launcher gives the stack target its scope with one top-level
-        # write: a scope belongs to the stack, so no robot option of any
-        # launcher writes one, since a copy's composition may not. The
+        # write: a copy's composition writes no scope (set_daemon_scopes and
+        # copy entries are refused), so no robot option of any launcher
+        # writes this one. The
         # launchers whose robots join from the command line alone leave the
         # target vacant, with the reason, so their endpoint serves no stack
         # tool.
@@ -2575,8 +2576,8 @@ class CombinationsTests(unittest.TestCase):
                 # axis matches no guard.
                 self.assertIsNone(axes["robot_commander"].get("cardinality"))
                 # The axis of the robot commander, which drives the robot
-                # outside the leases and the halt, carries the role, so the
-                # fleet listing names it; no other axis carries a role.
+                # outside the leases, carries the role, so the fleet listing
+                # names it; no other axis carries a role.
                 self.assertEqual(
                     {name: axis["role"] for name, axis in axes.items() if "role" in axis},
                     {"robot_commander": "robot_commander"})

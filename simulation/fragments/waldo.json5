@@ -12,7 +12,8 @@
 // own pairs on the simulation's four pairing slots, one per kind of pair:
 // arms, grippers, rgb_cameras and rgbd_cameras. hand_teleop reads the
 // plugins.hand_teleop block of each robot's model, and publishes the target
-// of each tracked hand on hand_targets for the stack's waldo_commander, bound
+// of each tracked hand on hand_targets, and drive_controls the deflection of
+// the chosen base on drive_targets, for the stack's waldo_commander, bound
 // to the waldo_commander slot when the launcher runs one.
 {
   peppy_schema: "launcher_fragment/v1",
@@ -29,7 +30,7 @@
       instances: [{
         instance_id: "simulation_inst",
         // Empty until a launcher that runs the Waldo commander binds it.
-        links: { waldo_commander: { vacant: "no waldo_commander runs in this stack: openarm_simulation, so101_simulation and simulation_mcp run one with --with waldo_commander for the \"Start camera\" panel to drive a robot" } },
+        links: { waldo_commander: { vacant: "no waldo_commander runs in this stack: openarm_simulation, so101_simulation, botshare_simulation and simulation_mcp run one with --with waldo_commander for the \"Start camera\" panel and the drive panel to drive a robot" } },
         // Rendering is enabled by a robot's rendered camera rig. The debug
         // inspector and the plugins run whatever else the launch selects.
         // debug_inspector serves the engine's 3D viewer on the HTTPS page
@@ -54,14 +55,18 @@
         // offers the robots that the bound waldo_commander drives;
         // headset_teleop shows the stack's headset, bound to the headsets
         // slot when the launcher runs one: the link that opens its page in
-        // the headset; drive_controls is the panel whose stick, arrow keys
-        // and gamepad drive the chosen base on drive_link through its
-        // backbone, bound to the drive_controls slot by each base that
-        // selects them; object_card shows, at a click or a tap on an object
-        // or a robot in the viewer, a card of what it is and of each
-        // property it has, beside it. Every
+        // the headset; object_card shows, at a click or a
+        // tap on an object or a robot in the viewer, a card of what it is
+        // and of each property it has, beside it. Every
         // plugin but hand_teleop, headset_teleop and drive_controls needs
         // debug_inspector.
+        // drive_controls, a plugin Waldo has, is left out of the list: it is
+        // the panel whose stick, arrow keys and gamepad publish the
+        // deflection of the chosen base for the bound waldo_commander,
+        // which offers the bases it leads and leads the chosen one on
+        // drive_link. Adding drive_controls to the plugins list shows the
+        // stick's panel; the launchers pair waldo_commander with each base
+        // that runs no navigator either way.
         // A robot's nodes start together with its join, and a robot holds
         // its pairs only once its backbone is up: the SO-101's Python
         // backbone takes several seconds to declare them, longer than the
@@ -69,7 +74,7 @@
         // the robot is driven. The pair grace time is also how long a robot
         // whose nodes are gone stays, and how long one paired as another
         // model stays before its stay ends naming both lists.
-        arguments: { cameras_enabled: false, state_rate_hz: 100, debug_inspector: true, plugins: "connection_status,frame_rate,physics_budget,robot_names,daylight,hand_teleop,headset_teleop,drive_controls,simulation_clock,contact_markers,dark_mode,viewer_hint,object_card", scene: "default", robot_pair_grace_ms: 10000 },
+        arguments: { cameras_enabled: false, state_rate_hz: 100, debug_inspector: true, plugins: "connection_status,frame_rate,physics_budget,robot_names,daylight,hand_teleop,headset_teleop,simulation_clock,contact_markers,dark_mode,viewer_hint,object_card", scene: "default", robot_pair_grace_ms: 10000 },
       }],
     },
   ],

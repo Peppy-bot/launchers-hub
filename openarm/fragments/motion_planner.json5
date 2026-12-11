@@ -43,10 +43,9 @@
             // The extent of either arm's collision meshes over 30000 drawn
             // configurations inside its limits, for each of three seeds (x
             // -0.603 to 0.604, y -0.762 to 0.764, z 0.0888 to 1.304; the seeds
-            // agree within 5.3 mm), grown by the clearance a checked state keeps
-            // (min_clearance_m + 1 mm) and rounded out to the voxel grid, which
-            // adds 7.8 mm or more. An occupied voxel outside it lies farther from
-            // the arms than any check reads. MoveIt's octree has no bounds.
+            // agree within 5.3 mm), grown by 0.041 m and rounded out to the voxel
+            // grid, which adds 7.8 mm or more: it holds every voxel a check at a
+            // clearance up to 0.04 m reads. MoveIt's octree has no bounds.
             map_min_x_m: -0.66,
             map_min_y_m: -0.82,
             map_min_z_m: 0.04,

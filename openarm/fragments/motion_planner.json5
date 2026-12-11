@@ -24,18 +24,34 @@
             // The backbone's start_tolerance_rad, so a start the backbone
             // accepts for a path can be planned from.
             start_tolerance_rad: 0.05,
-            // The errors the padding covers are distances (the camera's mount,
-            // a frame's stamp against the joints, the depth): the offset
-            // carries them, and each piece keeps its size. MoveIt's tutorial
-            // sets 1.0.
-            padding_scale: 1.0,
-            // At least the offset of the arm's own depth points from its model,
-            // 21.1 mm in Waldo, the real ZED's measured at AC6. MoveIt's tutorial
-            // sets 0.1.
-            // The cut-out grows each object of the planning scene by the same
-            // padding, as MoveIt's depth filter does, so an item smaller than
-            // 0.04 m resting on an object is avoided only as an object itself.
-            padding_offset_m: 0.04,
+            // MoveIt's depth image updater default (moveit2 2.15.2
+            // depth_image_octomap_updater.cpp:71). The scale adds padding_scale
+            // times 0.125 / (525 * 0.075) times the square of a vertex's depth
+            // (m) to its padding (stereo_camera_model.cpp:51, 111 and 122-124,
+            // mesh_filter_base.cpp:326-328): at 0 the padding is
+            // padding_offset_m alone.
+            padding_scale: 0.0,
+            // The arm's external cables, the wrist cameras' among them, read up
+            // to 7 cm off its collision model on the physical arm. Over 12 poses
+            // captured there, 0.04 left voxels inside the 0.02 m clearance in 5,
+            // and 0.06 cleared all 12, worst 2.4 cm. MoveIt's depth image
+            // updater defaults it to 0.02 (moveit2 2.15.2
+            // depth_image_octomap_updater.cpp:72). The map moves each vertex of
+            // the robot's meshes out along its normal by it and draws them into
+            // the camera's image: a depth point behind the padded robot marks
+            // nothing, cut out up to shadow_threshold_m behind it and in its
+            // shadow farther back. The cost: an obstacle the camera reads within
+            // 6 cm of the arm is not mapped, and the planning scene's objects
+            // are still avoided. Those objects are padded alike, a box's faces
+            // moving out by the offset over the square root of 3 (34.6 mm), so
+            // an item shorter than that resting on a box is avoided only as the
+            // box itself.
+            padding_offset_m: 0.06,
+            // How far behind the padded robot or object a depth point is still
+            // the robot or the object seen, and cut out. MoveIt's depth image
+            // updater default (moveit2 2.15.2
+            // depth_image_octomap_updater.cpp:70).
+            shadow_threshold_m: 0.04,
             // Of 0.02 and 0.025 m, the voxel whose replays of the Waldo AC1
             // case plan faster on a Jetson AGX Thor at these values: 902 ms at
             // the 90th percentile against 1081, 30 each. 0.015 and 0.0125 m

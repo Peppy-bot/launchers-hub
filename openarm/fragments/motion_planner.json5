@@ -16,16 +16,9 @@
         {
           instance_id: "planner_inst",
           arguments: {
-            // Each state keeps this from the map, the objects and between the
-            // robot's own links, measured against each voxel's whole box. MoveIt
-            // pads the world by 0. On the physical OpenArm v2, stereo smear at the
-            // gripper's outline leaves voxels 1.6 cm from a held item, so 0.01
-            // lets a carry start. It covers neither the 36.0 mm a run strays
-            // from its plan at full speed (six Waldo AC1 runs, at their 50 ms
-            // samples) nor the backbone's d_safe_m (0.02), so a planned path
-            // can pass that close to what the camera sees and inside the
-            // self-collision guard's band, where the guard throttles it.
-            min_clearance_m: 0.01,
+            // The backbone's d_safe_m, where its guard leaves a motion
+            // unthrottled. MoveIt pads the world by 0.
+            min_clearance_m: 0.02,
             // The backbone's start_tolerance_rad, so a start the backbone
             // accepts for a path can be planned from.
             start_tolerance_rad: 0.05,
@@ -35,9 +28,8 @@
             // sets 1.0.
             padding_scale: 1.0,
             // At least the offset of the arm's own depth points from its model,
-            // 21.1 mm in Waldo, the real ZED's measured at AC6. It is larger than
-            // min_clearance_m, so an object within this of the arm as a depth
-            // frame sees it is cut out with the arm. MoveIt's tutorial sets 0.1.
+            // 21.1 mm in Waldo, the real ZED's measured at AC6. MoveIt's tutorial
+            // sets 0.1.
             // The cut-out grows each object of the planning scene by the same
             // padding, as MoveIt's depth filter does, so an item smaller than
             // 0.04 m resting on an object is avoided only as an object itself.

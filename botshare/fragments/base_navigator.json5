@@ -10,8 +10,8 @@
 // backbone, the depth frames and geometry of the rendered camera and the
 // scans of the lidar, and keeps its own grid of them in the base's odometry
 // frame. A navigation to a target in map, a follow_path of a path in map and
-// a compute_path through poses in map run on the room mapper's loaded map,
-// which the room mapper's map_poses place in odom.
+// a compute_path through poses in map run on the room mapper's loaded map
+// and its zones, which the room mapper's map_poses place in odom.
 //
 // This file writes only the instance it deploys: the navigator axis of
 // botshare_sim.json5 selects it. That robot file supplies init_inst,
@@ -183,6 +183,22 @@
               back_up_distance_m: 0.3,
               back_up_speed_m_s: 0.15,
               back_up_time_allowance_s: 10.0,
+            },
+            // The keepout filter of both costmaps Nav2 ships (nav2_bringup
+            // params/nav2_params.yaml:257-258 and 311-312).
+            keepout_filter: {
+              override_lethal_cost: true,
+              lethal_override_cost: 200,
+            },
+            // The speed filter's path lookahead (nav2_costmap_2d plugins/
+            // costmap_filters/speed_filter.cpp:75-82), which the speed filter
+            // Nav2 ships leaves at its defaults (nav2_bringup params/
+            // nav2_params.yaml:313-317).
+            speed_filter: {
+              enable_path_lookahead: false,
+              max_decel_m_s2: -0.5,
+              min_lookahead_m: 0.3,
+              max_lookahead_m: 5.0,
             },
           },
           links: {

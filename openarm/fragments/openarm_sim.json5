@@ -167,8 +167,15 @@
       options: { none: "../../common/fragments/none.json5", cameras_sim: "cameras_sim.json5" },
     },
     {
+      // The robot's brain. task_director deploys the router brain and,
+      // beside it, the task director, which runs a task given in words on
+      // this robot through the brain's skills and the robot's contracts.
       name: "brain", cardinality: "zero_or_one", provides: ["brain_inst"],
-      options: { ai_brain_vla: "ai_brain_vla.json5", vlm_router_brain: "vlm_router_brain.json5" },
+      options: {
+        ai_brain_vla: "ai_brain_vla.json5",
+        vlm_router_brain: "vlm_router_brain.json5",
+        task_director: { fragments: ["vlm_router_brain.json5", "task_director.json5"] },
+      },
     },
     {
       name: "motion_planner", cardinality: "zero_or_one", provides: ["planner_inst"],
@@ -188,9 +195,9 @@
         { recorder: "lerobot_recorder" },
         { robot_control: "robot_control" },
         { stack_commander: "xr_commander", robot_commander: "none" },
-        { brain: ["ai_brain_vla", "vlm_router_brain"] },
+        { brain: ["ai_brain_vla", "vlm_router_brain", "task_director"] },
       ],
-      reason: "the camera rig needs a consumer: select lerobot_recorder, ai_brain_vla or vlm_router_brain, or launch with robot_control (the MCP endpoint lists the cameras), or select robot_commander=none and launch with xr_commander (the headset shows them)" },
+      reason: "the camera rig needs a consumer: select lerobot_recorder, ai_brain_vla, vlm_router_brain or task_director, or launch with robot_control (the MCP endpoint lists the cameras), or select robot_commander=none and launch with xr_commander (the headset shows them)" },
     { when: { recorder: "lerobot_recorder" },
       requires: [{ robot_commander: "web_commander" }, { stack_commander: "xr_commander", robot_commander: "none" }, { robot_control: "robot_control" }],
       reason: "the recorder needs a trigger: select web_commander (its record button), or select robot_commander=none and launch with xr_commander (the headset's record button), or launch with robot_control (recorder.record_episode on the MCP endpoint)" },

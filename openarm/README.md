@@ -189,8 +189,9 @@ episodes. The brain runs on the copy's machine, or on the machine its word
 names: `--with
 ai_brain_vla@cn-gpu-box` runs it on `cn-gpu-box`, a machine with an NVIDIA
 GPU for its perception models, and the rest of the robot on its own
-machine. `simulation_mcp` gives every `openarm_sim` copy `vlm_router_brain`
-from its entry. It and `physical` run the router brain on Gemini
+machine. `simulation_mcp` gives every `openarm_sim` copy `task_director`
+from its entry, the router brain with the task director beside it. It and
+`physical` run the router brain on Gemini
 Robotics-ER for perception and manipulation, and name an `any_of` of launch
 variables of the brain, the two variables of an OpenAI-compatible API or
 `GEMINI_API_KEY`: the brain takes the first set
@@ -202,7 +203,23 @@ and a brain with launch variables runs on the coordinator.
 align the grab and the place with `gpt-6-astra`: there the brain reads its
 keys from the environment of the shell that starts it, `OPENROUTER_API_KEY`
 for that model. `--with ai_brain_vla` on a join of `simulation_mcp`
-replaces the router brain.
+replaces the router brain and the task director.
+
+The simulated OpenArm's `brain` axis also offers `task_director`, which
+deploys `vlm_router_brain` and, beside it, the node `task_director`: it runs a
+task given in words on the robot in a closed loop, through the router
+brain's skills and the robot's own contracts, the backbone's, the
+initializer's, the transform server's, the rig's cameras and the motion
+planner when the copy selects them. Its `task_director` contract is listed
+under the robot's name on the `robot_control` endpoint, and a workflow step
+calls it through `workflow_director`. It calls its models with
+`ANTHROPIC_API_KEY`, or through an OpenAI-compatible API with
+`OPENAI_COMPATIBLE_API_BASE` and `OPENAI_COMPATIBLE_API_KEY`, and never with
+`GEMINI_API_KEY`: without such a key it runs and refuses each task.
+`simulation_mcp` names the `any_of` `ANTHROPIC_API_KEY`, the API's two
+variables, `GEMINI_API_KEY` for it, so a launch with the brain's set alone is
+clean; `openarm_simulation` and `so101_simulation` give it the environment of
+the shell that starts it. The physical OpenArm does not offer it.
 
 A v2 copy's `motion_planner` axis adds the motion planner, the node
 `motion_planner`, which takes the robot's model from its initializer's identity,
@@ -216,8 +233,8 @@ robot's own body and the planning scene's objects alone. Its clearance,
 `min_clearance_m`, covers how far a full-speed run strays from its plan and
 stands above the backbone's `d_safe_m`, so the backbone's guard does not slow an
 arm on a planned path. The fragment states where each of its values comes from.
-When the copy also runs `vlm_router_brain`, each launcher binds the planner to
-the brain's `motion_planning` slot, and the brain plans the arm's transit to the
+When the copy also runs `vlm_router_brain` or `task_director`, each launcher
+binds the planner to the brain's `motion_planning` slot, and the director's, and the brain plans the arm's transit to the
 point above an item and above the spot of a place with it; the brain's fragment
 writes that slot vacant otherwise, and the brain moves by the backbone's lines.
 The planner's tools are listed under the robot's name on the `robot_control`

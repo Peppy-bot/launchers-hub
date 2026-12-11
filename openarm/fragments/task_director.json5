@@ -1,0 +1,60 @@
+// The task director: the node that serves task_director, a task given in
+// words that it runs on this robot in a closed loop. A model writes Python
+// code as policy, an isolated worker runs it against the robot's own
+// contracts, and the director checks the result from fresh observations.
+// It reaches the robot only through the links below: the backbone's moves,
+// limbs, postures, stop, workspace and collision readout, the initializer's
+// identity, guide and sensor mounts, the robot's tree of frames, and the
+// skills of the router brain, brain_inst, which the same brain option
+// deploys beside it (vlm_router_brain.json5).
+//
+// It calls its models with ANTHROPIC_API_KEY, or through an
+// OpenAI-compatible API with OPENAI_COMPATIBLE_API_BASE and
+// OPENAI_COMPATIBLE_API_KEY, from its environment, and never reads
+// GEMINI_API_KEY: without a key it runs and refuses each task. A launcher
+// names these variables with `set_env_from_launch` on task_director_inst,
+// and binds the rig's cameras and the copy's motion planner when the copy
+// selects them.
+{
+  peppy_schema: "launcher_fragment/v1",
+
+  deployments: [
+    {
+      source: { name: "task_director", tag: "v1" },
+      instances: [
+        {
+          instance_id: "task_director_inst",
+          arguments: {
+            // The record of each task, on the disk of the director's
+            // machine, outside its container and each launch.
+            runs_root: "/var/tmp/peppy_task_director",
+          },
+          links: {
+            // The robot's backbone: its governed moves, measured limbs,
+            // named postures, stop, workspace and collision readout.
+            limb_motion: "backbone_inst",
+            limb_state: "backbone_inst",
+            postures: "backbone_inst",
+            robot_stop: "backbone_inst",
+            workspace: "backbone_inst",
+            collision_status: "backbone_inst",
+            // Who the robot is, its guide, and where it carries its sensors.
+            robot_identity: "init_inst",
+            robot_guide: "init_inst",
+            sensor_mounts: "init_inst",
+            // Where the robot's frames stand at a time.
+            transform_lookup: "transforms_inst",
+            // The router brain's skills: finding items, grabbing and
+            // placing them, and its models.
+            item_perception: "brain_inst",
+            item_manipulation: "brain_inst",
+            brain_model: "brain_inst",
+            // The robot's motion planner, optional on the node: a launcher
+            // binds the copy's planner here when the copy selects one.
+            motion_planning: { vacant: "select motion_planner=motion_planner to plan the director's arm transits" },
+          },
+        },
+      ],
+    },
+  ],
+}

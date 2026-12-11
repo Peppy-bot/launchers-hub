@@ -22,7 +22,7 @@ table and the copy semantics.
 |---|---|---|---|---|
 | Framework | `http://127.0.0.1:8903/framework_controls/v1/mcp` | `framework_controls:v1`: the stack of nodes that runs the robots: the robots it can add, adding one and removing one, the fleet of the stack, and the halt of the stack | the peppy daemon that started the server, within the scope the launcher gives each target | the fleet and the halt; `physical.json5` leaves the `stack` target vacant, so a client adds no robot there |
 | Workflows | `http://127.0.0.1:8904/workflow_controls/v1/mcp` | `workflow_controls:v1`: the robots a workflow can bind, the check of a workflow, its runs, from their first stage or from a start stage, with their confirmations, suspensions, resumes, jumps to a stage and aborts, and the state and the journal of each run | the workflow director, `workflow_director_inst` | yes, unless the launch selects `workflow_control=none`; a run there calls `item_manipulation` and `limb_motion`, as a run in `so101_simulation` does. A run in `simulation_mcp` calls `item_manipulation` and no `limb_motion` |
-| Robots | `http://127.0.0.1:8900/robot_control/v1/mcp` | `robot_control:v1`: every robot of the stack by name: who it is, its posture, arm and gripper moves, its limb state, a mobile base's moves and odometry, its cameras and their depth, where its design lets it work, its brain, its recorder, its motion planner and a mobile base's navigator | each robot's initializer, backbone, rig, brain, recorder, motion planner and navigator | yes |
+| Robots | `http://127.0.0.1:8900/robot_control/v1/mcp` | `robot_control:v1`: every robot of the stack by name: who it is, its posture, arm and gripper moves, its limb state, a mobile base's moves and odometry, its cameras and their depth, where its design lets it work, its brain, its task director, its recorder, its motion planner and a mobile base's navigator | each robot's initializer, backbone, rig, brain, task director, recorder, motion planner and navigator | yes |
 | Simulated world | `http://127.0.0.1:8902/simulation/v1/mcp` | `simulation:v1`: the scene, the controls of its objects, its light sources, its materials, a picture of it from any viewpoint, its clock, where a robot can work in it, the rate of its robots' sensor streams, and its worlds: the live world as a world document, the check and the apply of a world, a workflow run in one and the judges that check it | the simulation, and for its worlds the applier of worlds, `sim_harness_inst` | no |
 
 The four URLs are the stack's: the same for one robot or ten, and the same before and after any join or removal, so a client registers them once. A model reads four `instructions` blocks. The framework's says it controls the stack of nodes, not the world and not the motion of a robot, and that a halt is not a motion and not a safety function; the robots' says it is the robots' own surface and names no other endpoint, so a client of the physical robots reads it alone; the simulated world's says it configures a simulated world and, through its world target, applies worlds and runs workflows in it, with no effect on and no counterpart in the physical robot; the workflows' says it runs workflows on the robots, not the world, and moves a robot only through a run.
@@ -51,7 +51,9 @@ Each endpoint comes from an axis of the file that owns what it publishes:
   so an episode starts over the endpoint under any commander; the brain's
   actions ([ai_brain_vla](../openarm/fragments/ai_brain_vla.json5) or
   [vlm_router_brain](../openarm/fragments/vlm_router_brain.json5)) whenever
-  it runs; and the cameras of the rig
+  it runs; an OpenArm's
+  [task director](../openarm/fragments/task_director.json5), its
+  `task_director` target, whenever its brain option is `task_director`; and the cameras of the rig
   ([cameras](../openarm/fragments/cameras.json5),
   [cameras_sim](../openarm/fragments/cameras_sim.json5)) whenever it runs,
   so a robot without a rig is listed with no camera. An OpenArm backbone's
@@ -103,7 +105,9 @@ Each endpoint comes from an axis of the file that owns what it publishes:
   listing: its `fleet` target gives it `list`, `contract`, `changes`,
   `lease` and `check_move`, so it takes no link to a robot and runs on the
   coordinator. Its `allowed_contracts` are the skills of the brain of a
-  robot, `item_perception:v1` and `item_manipulation:v1`. The director of
+  robot, `item_perception:v1` and `item_manipulation:v1`, and
+  `task_director:v1`, a task given in words that an OpenArm's task director
+  runs. The director of
   `simulation_mcp` allows no `limb_motion:v1`: a workflow there commands the
   skills of a robot, not its arm and gripper moves. The directors of
   `so101_simulation` and `physical` allow `limb_state:v1` and
@@ -190,7 +194,21 @@ finds the items, and the manipulation model, which aligns the grab and the
 place. `brain.get_model` on the robots' endpoint reports it for both roles.
 The launcher writes the perception model although it is the node's own
 default, so a change of that default does not change the brain of this
-stack.
+stack. The entry selects the brain option `task_director`, which deploys
+the router brain and, beside it, the
+[task director](../openarm/fragments/task_director.json5): it runs a task
+given in words on the robot, through the brain's skills and the robot's own
+contracts, and is listed under the robot as `task_director`, which a
+workflow step calls through the workflow director. `--with
+vlm_router_brain` on a join keeps the router brain alone.
+
+The director calls its models with `ANTHROPIC_API_KEY`, or through the
+OpenAI-compatible API below, and never with `GEMINI_API_KEY`. The launcher
+names for it the `any_of` `ANTHROPIC_API_KEY`, else the API's two variables,
+else `GEMINI_API_KEY`, so a launch with the brain's set needs nothing more:
+with `GEMINI_API_KEY` alone the director runs, reports no model provider
+and refuses each task, and with `ANTHROPIC_API_KEY` beside `GEMINI_API_KEY`
+the brain takes Google's key and the director Anthropic's.
 
 The brain reaches that model one of two ways, from the shell that launches
 the stack: through an OpenAI-compatible API, a local model server among
@@ -230,12 +248,12 @@ No other node receives them.
 - A `peppy stack join` whose shell holds one of the API's two variables
   without the other is refused, also when the launch kept a complete set:
   export both in the shell that joins, or neither.
-- The brain takes launch variables, so it runs on the coordinator: an
-  OpenArm on another machine joins with its router brain on the
-  coordinator, `--with vlm_router_brain@self`, and `stack.join` adds an
+- The brain and the director take launch variables, so they run on the
+  coordinator: an OpenArm on another machine joins with both on the
+  coordinator, `--with task_director@self`, and `stack.join` adds an
   OpenArm on `this_core_node` only.
 - The word `ai_brain_vla` in a `peppy stack join` replaces the router brain
-  with the brain whose models run on the GPU of its machine. The launch does
+  and the task director with the brain whose models run on the GPU of its machine. The launch does
   not build `ai_brain_vla`, so that join builds it.
 - `brain.list_models` also lists the models of the brain's catalog that it
   reaches through OpenRouter. With `GEMINI_API_KEY`, the launcher gives the
@@ -299,7 +317,7 @@ endpoint, then stands it at a work surface on the simulated world's:
    adds a robot, as `peppy stack join OPTION:NAME@CORE_NODE` does: the
    launcher's entry for the option gives it the rendered rig and, on an arm
    robot, no commander of its own, so the headset leads it, and an OpenArm
-   the router brain. Every field is required, and `features` is empty, since
+   the router brain and the task director. Every field is required, and `features` is empty, since
    no option offers one. An OpenArm runs on `this_core_node` only: its brain
    takes its variables from the launch, so the addition of an OpenArm on
    another machine is refused. Every `copies` item of `stack.list` is a
@@ -333,7 +351,7 @@ endpoint, then stands it at a work surface on the simulated world's:
 The launch of `simulation_mcp` builds on its machine the nodes of each
 robot option of the scope before it starts the stack: `botshare_backbone`, `openarm_backbone`,
 `robot_initializer`, `sim_rgb_camera`, `sim_rgbd_camera`, `so101_backbone`
-and the OpenArm's brain `vlm_router_brain`. It starts none of them, and `peppy stack list`
+and the OpenArm's brain `vlm_router_brain` and `task_director`. It starts none of them, and `peppy stack list`
 shows them `Ready` with no instance. So the first launch after a peppy
 upgrade, after a hub change of a robot node or on a new machine takes
 longer, and each addition on that machine then adds and starts the robot's
@@ -363,6 +381,7 @@ progress window, and the call or the task fails.
 ```sh
 export GEMINI_API_KEY=...                                                          # the key of the brain of each OpenArm, or:
 export OPENAI_COMPATIBLE_API_BASE=... OPENAI_COMPATIBLE_API_KEY=...                # the API the brain of each OpenArm calls
+export ANTHROPIC_API_KEY=...                                                       # the key of the task director of each OpenArm, else it takes the API's set
 peppy stack launch simulation_mcp                                                  # Waldo and the four endpoints, no robot listed
 peppy stack launch simulation_mcp --join openarm_sim:alpha                         # alpha, an OpenArm v2
 peppy stack launch simulation_mcp --join openarm_sim:alpha --join so101_sim:charlie   # alpha and an SO-101
@@ -436,13 +455,13 @@ places it there:
 peppy stack join openarm_sim:delta --with ai_brain_vla@cn-gpu-box                       # delta here, ai_brain_vla on cn-gpu-box
 peppy stack launch simulation_mcp --join openarm_sim:xiaozhu --with xiaozhu.ai_brain_vla@cn-gpu-box   # the same at launch
 peppy stack join openarm_sim:golf@cn-jetson-1 --with ai_brain_vla@self                  # golf on cn-jetson-1, ai_brain_vla on the coordinator
-peppy stack join openarm_sim:hotel@cn-jetson-1 --with vlm_router_brain@self             # hotel on cn-jetson-1, its router brain on the coordinator
+peppy stack join openarm_sim:hotel@cn-jetson-1 --with task_director@self                # hotel on cn-jetson-1, its router brain and task director on the coordinator
 ```
 
 A machine is the core node name a daemon runs under, and `self` names the
 coordinator. The scope of the framework's endpoint offers no feature, so
 `stack.join` places no brain on its own machine: it adds an OpenArm with
-its router brain on `this_core_node`. `peppy stack list` prints each robot
+its router brain and task director on `this_core_node`. `peppy stack list` prints each robot
 with its machine and its selections, `brain=ai_brain_vla@cn-gpu-box` for a
 brain on another machine, in the words that `stack join` takes to add it
 again. A robot on another machine than the simulation's streams its

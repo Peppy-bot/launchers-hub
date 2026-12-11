@@ -116,7 +116,7 @@
             { target: "recorder_inst", when: { model: "openarm_v2", simulation: "waldo" },
               set_arguments: { robot_type: "openarm_v2_waldo", storage_root: "/tmp/lerobot_openarm_waldo" } },
             // The brain's tools, listed beside the moves.
-            { target: "robot_control_inst", when: { brain: ["ai_brain_vla", "vlm_router_brain"] },
+            { target: "robot_control_inst", when: { brain: ["ai_brain_vla", "vlm_router_brain", "task_director"] },
               add_links: { item_perception: ["brain_inst"], item_manipulation: ["brain_inst"], brain_model: ["brain_inst"] } },
             // The motion planner's tools, listed beside the moves.
             { target: "robot_control_inst", when: { motion_planner: "motion_planner" },
@@ -141,12 +141,12 @@
             // perception_model: the node's own default applies (see the node's peppy.json5, parameter perception_model).
             { target: "brain_inst", when: { brain: "ai_brain_vla", simulation: "waldo" },
               set_arguments: { perception_gallery: "waldo_catalogue" } },
-            { target: "brain_inst", when: { brain: ["ai_brain_vla", "vlm_router_brain"], camera_rig: "cameras_sim" },
+            { target: "brain_inst", when: { brain: ["ai_brain_vla", "vlm_router_brain", "task_director"], camera_rig: "cameras_sim" },
               set_links: { camera: "chest", geometry: "chest" } },
             // The router brain's aligning model looks through the wrist
             // cameras the rig renders; its wrist_cameras parameter names
             // each arm's camera by these instance ids.
-            { target: "brain_inst", when: { brain: "vlm_router_brain", camera_rig: "cameras_sim" },
+            { target: "brain_inst", when: { brain: ["vlm_router_brain", "task_director"], camera_rig: "cameras_sim" },
               add_links: { wrist_cameras: ["wrist_left", "wrist_right"] } },
             // The router brain aligns its grab and its place with a catalog
             // model, which looks through the arm's wrist camera and the chest
@@ -156,12 +156,25 @@
             // base address and the key of an OpenAI-compatible API that the
             // brain then calls every model through. The node's own default,
             // "scripted", moves with no model call.
-            { target: "brain_inst", when: { brain: "vlm_router_brain" },
+            { target: "brain_inst", when: { brain: ["vlm_router_brain", "task_director"] },
               set_arguments: { manipulation_model: "gpt-6-astra" } },
             // The router brain plans the arm's transits with the copy's
             // motion planner, and keeps the planner's scene equal to what it
             // holds.
-            { target: "brain_inst", when: { brain: "vlm_router_brain", motion_planner: "motion_planner" },
+            { target: "brain_inst", when: { brain: ["vlm_router_brain", "task_director"], motion_planner: "motion_planner" },
+              set_links: { motion_planning: "planner_inst" } },
+            // The task director, beside the router brain: its tasks listed
+            // under the robot on the robots' endpoint, the rig's cameras it
+            // looks through, and the copy's motion planner. It reads its
+            // model keys from the launching shell, as the brain does:
+            // ANTHROPIC_API_KEY, or the OpenAI-compatible API's two
+            // variables; without them it refuses each task.
+            { target: "robot_control_inst", when: { brain: "task_director" },
+              add_links: { task_director: ["task_director_inst"] } },
+            { target: "task_director_inst", when: { brain: "task_director", camera_rig: "cameras_sim" },
+              add_links: { color_cameras: ["wrist_left", "wrist_right"], rgbd_cameras: ["chest"],
+                           camera_geometry: ["wrist_left", "wrist_right", "chest"] } },
+            { target: "task_director_inst", when: { brain: "task_director", motion_planner: "motion_planner" },
               set_links: { motion_planning: "planner_inst" } },
             // The planner maps what the rig's chest camera sees.
             { target: "planner_inst", when: { motion_planner: "motion_planner", camera_rig: "cameras_sim" },
@@ -179,11 +192,14 @@
               add_links: { camera: ["wrist_left", "wrist_right"], depth_camera: ["chest"],
                            camera_profile: ["wrist_left", "wrist_right", "chest"],
                            camera_geometry: ["wrist_left", "wrist_right", "chest"] } },
-            // The commander, recorder, brain and planner are shared with the physical robot.
+            // The commander, recorder, brain and planner are shared with the
+            // physical robot, and the task director's fragment names no
+            // clock either.
             { target: "commander_inst", set_framework: { clock: "simulation" } },
             { target: "recorder_inst", set_framework: { clock: "simulation" } },
             { target: "brain_inst", set_framework: { clock: "simulation" } },
             { target: "planner_inst", set_framework: { clock: "simulation" } },
+            { target: "task_director_inst", set_framework: { clock: "simulation" } },
             // Rendering, while this robot films.
             { target: "simulation_inst", when: { camera_rig: "cameras_sim" },
               set_arguments: { cameras_enabled: true } },

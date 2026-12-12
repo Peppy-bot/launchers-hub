@@ -48,10 +48,16 @@
             // box itself.
             padding_offset_m: 0.06,
             // How far behind the padded robot or object a depth point is still
-            // the robot or the object seen, and cut out. MoveIt's depth image
-            // updater default (moveit2 2.15.2
-            // depth_image_octomap_updater.cpp:70).
-            shadow_threshold_m: 0.04,
+            // the robot or the object seen, cut out and its ray cleared. The
+            // arm's surface lies padding_offset_m behind its padded face, so
+            // this is the padding plus MoveIt's depth image updater default of
+            // 0.04 (moveit2 2.15.2 depth_image_octomap_updater.cpp:70); MoveIt's
+            // perception tutorial runs that updater at 0.2 (moveit2_tutorials
+            // 2cdf9511, perception_pipeline/config/sensors_3d.yaml:19). Over 5
+            // captures of the raised physical arm, 0.04 cut out 844 to 2,644
+            // points behind the padded arm and ignored 34,000 to 50,000; 0.1
+            // cuts out 5 to 15 times as many, with the same hits.
+            shadow_threshold_m: 0.1,
             // Of 0.02 and 0.025 m, the voxel whose replays of the Waldo AC1
             // case plan faster on a Jetson AGX Thor at these values: 902 ms at
             // the 90th percentile against 1081, 30 each. 0.015 and 0.0125 m

@@ -325,6 +325,18 @@ gives the workflow one thing.
 | `vlm_router_brain` | The brain, which serves `item_perception` and `item_manipulation`. `physical` sets its perception model and its manipulation model to `gemini-robotics-er-2-preview`, as `simulation_mcp` does |
 | `motion_planner` | The motion planner, with which the router brain plans the transit of an arm to the point above an item and above the spot of a place |
 
+The motion planner pads the robot by `padding_offset_m`, 0.06 m on an
+OpenArm v2: a depth point that the chest camera reads within that shell of
+the arm's collision meshes counts as the robot and marks nothing. OpenArm
+runs cables outside its arm shells, the wrist cameras' among them, and the
+chest camera reads them up to about 7 cm off the arm's collision model,
+measured on the physical arm. The padding covers cables tied along the arm
+with short loops at the joints, routed along the back side of the arm as
+Enactic's [arm wiring guide](https://docs.openarm.dev/1.0/hardware/wiring-and-casing-guide/arm-wiring)
+(1.0 Wiring and Casing Guide) routes them. The cost: an obstacle the camera
+reads within 6 cm of the arm is not mapped. The planning scene's objects are
+still avoided at `min_clearance_m`.
+
 The router brain needs one of two sets of variables, which `physical` names
 as an `any_of` of launch variables of the brain, as `simulation_mcp` does:
 `OPENAI_COMPATIBLE_API_BASE` and `OPENAI_COMPATIBLE_API_KEY`, the base
@@ -541,6 +553,9 @@ WebXR needs a secure context, so the node self-generates a per-machine TLS certi
 
 **The KER is plugged in but neither arm moves**
 Squeeze a trigger down to a fifth open, near shut: engagement is per arm, and the node publishes nothing for an arm that has never been squeezed, so the arms hold. Watch the node's log. "KER connected: fw .. hw .." means the link is up; if no "KER left arm engaged, tracking the leader" line follows a squeeze, the squeeze never reached `engage_trigger_opening`. A "KER connection lost (open: ...)" line names the cause, and repeats when the cause changes or after the link streams again: an attached-but-unopenable device needs the udev rule, and on a host reached over SSH its group matchers as well, since uaccess grants only a local seat; and no device at all means the KER is unplugged, switched off, or running a firmware that streams over its serial device; `lsusb -d 303a:` shows `303a:1001` for the last and nothing for the first two. A trigger held from before the node started, or across a stall or reconnect, stays disengaged by design: release it and squeeze again.
+
+**A plan is refused with "the start keeps openarm_right_link4 0.0176 m from the map, inside the clearance 0.0200 m"**
+Something the chest camera reads next to the arm is mapped as an obstacle, most often a cable hanging off the arm. Tie the cables along the arm with short loops at the joints, clear the planner's map with `peppy node call alpha_planner_inst clear_occupancy_map` (the copy's name in place of `alpha`), and plan again. Raising `padding_offset_m` in [the planner's fragment](fragments/motion_planner.json5) covers cables farther off the arm, and leaves every obstacle within that distance of the arm unmapped.
 
 **The headset is connected but neither arm moves** Hold a grip button: it is
 the deadman, per hand, and with it released the node publishes nothing at

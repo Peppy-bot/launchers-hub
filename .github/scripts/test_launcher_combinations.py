@@ -302,10 +302,14 @@ WORKFLOW_CONTRACTS = [*SKILL_CONTRACTS, "task_director:v1"]
 #: limb_state and limb_motion, which read and move the arm and the gripper
 #: of a robot with no brain, and the skills.
 SKILL_AND_LIMB_CONTRACTS = ["limb_state:v1", "limb_motion:v1", *SKILL_CONTRACTS]
-#: What so101_simulation and physical write for the contracts of their
-#: director.
+#: What physical writes for the contracts of its director.
 DIRECTOR_ALLOWS_THE_LIMBS = {"target": DIRECTOR, "set_arguments": {
     "allowed_contracts": ", ".join(SKILL_AND_LIMB_CONTRACTS)}}
+#: The contracts of the director of so101_simulation: those of physical,
+#: and the task of an OpenArm's task director, which so101_simulation wires.
+SO101_CONTRACTS = [*SKILL_AND_LIMB_CONTRACTS, "task_director:v1"]
+SO101_DIRECTOR_ALLOWS = {"target": DIRECTOR, "set_arguments": {
+    "allowed_contracts": ", ".join(SO101_CONTRACTS)}}
 #: What every simulation launcher with robots writes at its top level for
 #: the headset: its clock, and Waldo's panel showing it.
 HEADSET_WIRING = [
@@ -2247,7 +2251,7 @@ class CombinationsTests(unittest.TestCase):
                     ([RENDERING_ON] if path == "mcp/simulation_mcp.json5" else [])
                     + [SERVER_CLOCK]
                     + ([DIRECTOR_CLOCK] if path in DIRECTOR_ON_THE_SIMULATION_CLOCK else [])
-                    + ([DIRECTOR_ALLOWS_THE_LIMBS] if path == "so101_simulation.json5" else [])
+                    + ([SO101_DIRECTOR_ALLOWS] if path == "so101_simulation.json5" else [])
                     + HEADSET_WIRING
                     + (WALDO_COMMANDER_WIRING if path in WALDO_COMMANDER_LAUNCHERS else [])
                 )
@@ -2310,9 +2314,10 @@ class CombinationsTests(unittest.TestCase):
         # The SO-101 of so101_simulation has no brain: its director allows
         # limb_state and limb_motion, the one way a workflow reads and moves
         # that arm and that gripper, beside the skills that an OpenArm with
-        # a brain answers. It allows neither postures nor workspace.
+        # a brain answers, and the task of an OpenArm's task director. It
+        # allows neither postures nor workspace.
         so101_launcher = combinations.load_json5(root / "so101_simulation.json5", "so101_simulation.json5")
-        self.assertEqual(director_contracts_set(so101_launcher), [SKILL_AND_LIMB_CONTRACTS])
+        self.assertEqual(director_contracts_set(so101_launcher), [SO101_CONTRACTS])
         # A physical OpenArm v2 that joins with its rig and a brain answers
         # the skills, so a workflow picks up, places and drops items there
         # through the manipulation of the brain. An SO-101 has no brain, and

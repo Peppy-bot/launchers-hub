@@ -115,7 +115,9 @@ Each endpoint comes from an axis of the file that owns what it publishes:
   OpenArm joins `physical` without one unless its join selects it, so a
   workflow reads the arm and the gripper of such a robot through
   `limb_state` and moves them through `limb_motion` alone, and an OpenArm
-  that joins with its camera rig and a brain answers the skills.
+  that joins with its camera rig and a brain answers the skills. The
+  director of `so101_simulation`, which wires an OpenArm's task director,
+  allows `task_director:v1` too.
   `simulation_mcp` and `so101_simulation` bind the director to the
   simulation's clock, and the director of `physical` reads wall time. Each
   run keeps its journal under `/var/tmp/peppy_workflow_director` on the

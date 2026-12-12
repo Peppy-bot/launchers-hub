@@ -200,6 +200,12 @@
         { brain: ["ai_brain_vla", "vlm_router_brain", "task_director"] },
       ],
       reason: "the camera rig needs a consumer: select lerobot_recorder, ai_brain_vla, vlm_router_brain or task_director, or launch with robot_control (the MCP endpoint lists the cameras), or select robot_commander=none and launch with xr_commander (the headset shows them)" },
+    // The task director reads the arms from the motion planner and looks
+    // through the rendered rig: without either, each of its tasks fails at
+    // its start.
+    { when: { brain: "task_director" },
+      requires: [{ motion_planner: "motion_planner", camera_rig: "cameras_sim" }],
+      reason: "the task director needs the robot's motion planner and its rendered cameras: select motion_planner=motion_planner and camera_rig=cameras_sim with task_director, or another brain" },
     { when: { recorder: "lerobot_recorder" },
       requires: [{ robot_commander: "web_commander" }, { stack_commander: "xr_commander", robot_commander: "none" }, { robot_control: "robot_control" }],
       reason: "the recorder needs a trigger: select web_commander (its record button), or select robot_commander=none and launch with xr_commander (the headset's record button), or launch with robot_control (recorder.record_episode on the MCP endpoint)" },

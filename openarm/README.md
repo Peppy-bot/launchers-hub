@@ -210,7 +210,7 @@ deploys `vlm_router_brain` and, beside it, the node `task_director`: it runs a
 task given in words on the robot in a closed loop, through the router
 brain's skills and the robot's own contracts, the backbone's, the
 initializer's, the transform server's, the rig's cameras and the motion
-planner when the copy selects them. Its `task_director` contract is listed
+planner, which a copy with `task_director` must select. Its `task_director` contract is listed
 under the robot's name on the `robot_control` endpoint, and a workflow step
 calls it through `workflow_director`. It calls its models with
 `ANTHROPIC_API_KEY`, or through an OpenAI-compatible API with

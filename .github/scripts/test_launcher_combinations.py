@@ -2724,6 +2724,23 @@ class CombinationsTests(unittest.TestCase):
                 self.assertIs(robot["constraints"][0], rule)
                 self.assertIn(remedy, rule["reason"])
 
+    def test_the_task_director_needs_the_planner_and_the_rendered_rig(self):
+        root = Path(__file__).resolve().parents[2]
+        # The director reads the arms from the motion planner and looks
+        # through the rendered rig, so a copy that selects it without either
+        # is refused at launch.
+        robot = combinations.load_json5(root / "openarm/fragments/openarm_sim.json5", "openarm_sim")
+        rule, = [c for c in robot["constraints"] if c.get("when") == {"brain": "task_director"}]
+        whole = {"model": "openarm_v2", "brain": "task_director", "motion_planner": "motion_planner",
+                 "camera_rig": "cameras_sim"}
+        self.assertEqual(broken_constraints([robot], whole), [])
+        # No planner (the axis left unselected), or the rig off.
+        no_planner = {axis: option for axis, option in whole.items() if axis != "motion_planner"}
+        for selection in [no_planner, {**whole, "camera_rig": "none"}]:
+            with self.subTest(selection=selection):
+                self.assertEqual(broken_constraints([robot], selection), [rule["reason"]])
+        self.assertIn("or another brain", rule["reason"])
+
     def test_the_ker_is_offered_on_a_v2_alone(self):
         root = Path(__file__).resolve().parents[2]
         for path in ["openarm/fragments/openarm.json5", "openarm/fragments/openarm_sim.json5"]:

@@ -127,7 +127,7 @@ peppy stack join openarm:delta --with openarm_v2,web_commander,ai_brain_vla
 peppy stack join openarm:echo --with openarm_v2,ker_commander
 ```
 
-The default web commander streams joint setpoints. `robot_commander=none` gives the robot no commander of its own. If the stack runs its commander, the headset or, under Waldo, the Waldo commander, that commander drives the robot, streaming end-effector poses to the backbone in pose mode; otherwise only actions move it. The `robot_commander` axis declares `role: "robot_commander"`, so the fleet listing gives the option of each copy as the robot commander of that robot: the browser panel or the KER drives its robot outside the leases and the halt of the stack. Neither stack commander is a robot commander. The headset drives one robot at a time: the one chosen on its page or, until one is chosen, the first robot that paired, which it keeps until that robot leaves. MCP drives the robot by name, under any commander, on the stack's `robot_control:v1` endpoint, the robots' own surface, where every call names its robot: the robot's identity, the backbone's discrete motion actions, its limb state and collision readout, where it carries its sensors and where its frames stand, where its design lets it work, on a physical robot its drivers' motor health and alerts as resources, and the cameras of the copy's rig, their latest frames and the chest's depth as resources and their stream info, exposure, gain and white balance as tools.
+The default web commander streams joint setpoints. `robot_commander=none` gives the robot no commander of its own. If the stack runs its commander, the headset or, under Waldo, the Waldo commander, that commander drives the robot, streaming end-effector poses to the backbone in pose mode; otherwise only actions move it. The `robot_commander` axis declares `role: "robot_commander"`, so the fleet listing gives the option of each copy as the robot commander of that robot: the browser panel or the KER drives its robot outside the leases of the stack. While the stack is halted, the backbone holds the robot and drops what the commander streams, and it follows the commander again at once after `peppy fleet clear-halt`. Neither stack commander is a robot commander. The headset drives one robot at a time: the one chosen on its page or, until one is chosen, the first robot that paired, which it keeps until that robot leaves. MCP drives the robot by name, under any commander, on the stack's `robot_control:v1` endpoint, the robots' own surface, where every call names its robot: the robot's identity, the backbone's discrete motion actions, its limb state and collision readout, where it carries its sensors and where its frames stand, where its design lets it work, on a physical robot its drivers' motor health and alerts as resources, and the cameras of the copy's rig, their latest frames and the chest's depth as resources and their stream info, exposure, gain and white balance as tools.
 
 The endpoint is the launcher's `robot_control` axis, deployed by `simulation_mcp`
 and selected with `--with robot_control` on the other launchers. Every robot beside
@@ -230,11 +230,12 @@ gives every `openarm_sim` copy the planner from its entry. Each launcher binds
 the rig's chest camera to it whenever the copy selects `cameras` or
 `cameras_sim`; without a rig its map stays empty, and a plan keeps clear of the
 robot's own body and the planning scene's objects alone. Its clearance,
-`min_clearance_m`, covers how far a full-speed run strays from its plan and
-stands above the backbone's `d_safe_m`, so the backbone's guard does not slow an
-arm on a planned path. The fragment states where each of its values comes from.
+`min_clearance_m`, stands at the backbone's `d_safe_m`, so the backbone's guard
+does not slow an arm on a planned path. The fragment states where each of its
+values comes from.
 When the copy also runs `vlm_router_brain` or `task_director`, each launcher
-binds the planner to the brain's `motion_planning` slot, and the director's, and the brain plans the arm's transit to the
+binds the planner to the brain's `motion_planning` slot, and the director's,
+and the brain plans the arm's transit to the
 point above an item and above the spot of a place with it; the brain's fragment
 writes that slot vacant otherwise, and the brain moves by the backbone's lines.
 The planner's tools are listed under the robot's name on the `robot_control`

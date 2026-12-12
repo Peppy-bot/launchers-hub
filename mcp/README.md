@@ -148,7 +148,8 @@ the launch. A launch or a join of a simulated robot returns only once the
 simulation stands the robot. The launcher turns the simulation's rendering
 on itself, which a join cannot, so every robot joined onto it gets its rig;
 a v1 OpenArm, which the simulations render no rig for, joins with `--with
-openarm_v1,camera_rig=none`.
+openarm_v1,camera_rig=none,vlm_router_brain`: the task director needs the
+rendered rig, so a v1 has the router brain alone.
 
 The headset is the deployed option of the file's `stack_commander` axis;
 `--with stack_commander=none` switches it off. It drives one robot at a

@@ -2741,6 +2741,31 @@ class CombinationsTests(unittest.TestCase):
                 self.assertEqual(broken_constraints([robot], selection), [rule["reason"]])
         self.assertIn("or another brain", rule["reason"])
 
+    def test_the_documented_v1_join_of_simulation_mcp_is_not_refused(self):
+        root = Path(__file__).resolve().parents[2]
+        # simulation_mcp's OpenArm entry selects the rendered rig and the
+        # task director. A v1 can have no rendered rig, so its documented
+        # join names the router brain too. A word wins on its own axis, and
+        # the entry's other axes stay selected.
+        document = combinations.load_json5(root / "mcp/simulation_mcp.json5", "simulation_mcp")
+        entry, = [e for e in document["deployments"] if e.get("robot") == "openarm_sim"]
+        robot = combinations.load_json5(root / "openarm/fragments/openarm_sim.json5", "openarm_sim")
+        words = "openarm_v1,camera_rig=none,vlm_router_brain"
+        self.assertIn(f"`--with {words}`", " ".join(document["description"]))
+        axes = {option: axis["name"] for axis in robot["components"] for option in axis["options"]}
+
+        def joined(words):
+            selection = dict(entry["with"])
+            for word in words.split(","):
+                axis, _, option = word.rpartition("=")
+                selection[axis or axes[option]] = option
+            return selection
+
+        self.assertEqual(broken_constraints([robot], joined(words)), [])
+        # Without the router brain the director's rule refuses the join.
+        rule, = [c for c in robot["constraints"] if c.get("when") == {"brain": "task_director"}]
+        self.assertEqual(broken_constraints([robot], joined("openarm_v1,camera_rig=none")), [rule["reason"]])
+
     def test_the_ker_is_offered_on_a_v2_alone(self):
         root = Path(__file__).resolve().parents[2]
         for path in ["openarm/fragments/openarm.json5", "openarm/fragments/openarm_sim.json5"]:

@@ -453,7 +453,8 @@ Rendered cameras require v2: `openarm_sim` declares the rig,
 [fragments/cameras_sim.json5](fragments/cameras_sim.json5), off unless a
 copy selects it, and refuses it on a v1, so where a launcher's entry
 selects the rig for every copy, as `simulation_mcp` does, a v1 joins with
-`--with openarm_v1,camera_rig=none`; the camera
+`--with openarm_v1,camera_rig=none,vlm_router_brain` (the task director,
+which that entry also selects, needs the rig); the camera
 geometry lives in the simulation's OpenArm configuration and matches the v2
 link layout. Real camera devices remain configured in
 [fragments/cameras.json5](fragments/cameras.json5).

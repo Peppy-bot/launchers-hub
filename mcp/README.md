@@ -220,6 +220,11 @@ else `GEMINI_API_KEY`, so a launch with the brain's set needs nothing more:
 with `GEMINI_API_KEY` alone the director runs, reports no model provider
 and refuses each task, and with `ANTHROPIC_API_KEY` beside `GEMINI_API_KEY`
 the brain takes Google's key and the director Anthropic's.
+A `peppy stack join` gives the director the set that its own shell
+holds complete, as it does for the brain, also when the launch kept
+`ANTHROPIC_API_KEY`: a join from a shell that exports `GEMINI_API_KEY`
+alone starts a director with no model. Such a join exports
+`ANTHROPIC_API_KEY`, or the API's two variables, in its own shell too.
 
 The brain reaches that model one of two ways, from the shell that launches
 the stack: through an OpenAI-compatible API, a local model server among

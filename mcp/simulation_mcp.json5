@@ -237,8 +237,10 @@
             // the brain needs nothing more: with GEMINI_API_KEY alone the
             // director runs and refuses each task, and an Anthropic key
             // beside the brain's set goes to the director alone. A CLI join
-            // takes the set its own shell holds complete, so a join from a
-            // shell with GEMINI_API_KEY alone exports the director's key too.
+            // takes the set its own shell holds complete, also when the
+            // launch kept ANTHROPIC_API_KEY: a join from a shell with
+            // GEMINI_API_KEY alone starts a director with no model, unless
+            // that shell exports ANTHROPIC_API_KEY (or the API's pair) too.
             { target: "task_director_inst", when: { brain: "task_director" },
               set_env_from_launch: { any_of: [
                 ["ANTHROPIC_API_KEY"],

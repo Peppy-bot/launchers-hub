@@ -217,8 +217,9 @@ calls it through `workflow_director`. It calls its models with
 `OPENAI_COMPATIBLE_API_BASE` and `OPENAI_COMPATIBLE_API_KEY`, and never with
 `GEMINI_API_KEY`: without such a key it runs and refuses each task. A
 `peppy stack join` gives it the set that the join's own shell holds
-complete, also when the launch kept `ANTHROPIC_API_KEY`, so a join from a
-shell with `GEMINI_API_KEY` alone exports the director's key there too. The
+complete, also when the launch kept `ANTHROPIC_API_KEY`: a join from a
+shell with `GEMINI_API_KEY` alone starts it with no model, unless that shell
+exports `ANTHROPIC_API_KEY` (or the API's pair) too. The
 node `task_director` is in the private node repository, as Waldo is: a
 launch that selects it needs access to that repository, and every other
 selection needs none of it. `simulation_mcp` selects it by default, so

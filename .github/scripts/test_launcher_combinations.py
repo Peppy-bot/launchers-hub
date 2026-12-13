@@ -3489,6 +3489,7 @@ class ResolveTests(unittest.TestCase):
                      unprovable=reason) as (_, labels, _plan, summary):
             self.assertEqual(labels, ["sim (simulation=mujoco)"])
             self.assertIn("### 🔓 Link rules not checked (1)", summary)
+            self.assertIn("it checked no daemon scope either", summary)
             self.assertIn("- sim (simulation=waldo)", summary)
 
     def test_a_node_whose_manifest_the_caches_lack_fails_the_plan_with_no_reason(self):

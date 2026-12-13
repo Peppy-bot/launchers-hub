@@ -2286,6 +2286,7 @@ def unchecked_note(candidates, resolutions, unprovable):
     return (
         f"\n### 🔓 Link rules not checked ({len(unchecked)})\n\n"
         f"`peppy stack resolve` checked no link rule over these plans: {unprovable}. "
+        "For a node whose manifest the caches lack, it checked no daemon scope either. "
         "They resolve; none of them is launched.\n\n"
         + "".join(f"- {candidate.label}\n" for candidate in unchecked)
     )

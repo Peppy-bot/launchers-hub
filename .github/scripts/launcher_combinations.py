@@ -26,8 +26,8 @@ classifies unavailable hardware and rollout dependencies. A joined copy
 comes up beside the copies the file deploys. A resolve whose report says the
 link rules or the daemon scopes went unchecked fails the plan, naming the
 caches to fill; where LINK_RULES_UNPROVABLE says why this machine's caches
-lack a node manifest, the combinations whose link rules alone went
-unchecked pass, stay out of the plan, and are named in the run summary.
+lack a node manifest, the combinations that went unchecked for the manifest
+of a node alone pass, stay out of the plan, and are named in the run summary.
 A plain join of an option a daemon scope lists, whose robot's initializer
 names another model than the scope gives the option, fails the plan.
 Of the launchable combinations in scope it keeps the launches that, between
@@ -118,6 +118,10 @@ JOIN_CHANGE_MARK = "would change"
 LINK_RULES_UNCHECKED_MARK = "link rules not checked"
 DAEMON_SCOPES_UNCHECKED_MARK = "daemon scopes not checked"
 UNCHECKED_MARKS = (LINK_RULES_UNCHECKED_MARK, DAEMON_SCOPES_UNCHECKED_MARK)
+# It writes the daemon scopes it could not check on two lines: one for the
+# node deployments whose manifest the caches do not hold, and one, with this
+# phrase, for the exposure deployments whose document they do not hold.
+EXPOSURE_SCOPES_UNCHECKED_MARK = "exposure deployment(s)"
 
 # `stack resolve` writes one report line for each launch variable the launch
 # needs from the shell that launches: a variable that an instance the launch
@@ -152,9 +156,10 @@ GIVEN_VALUE = "http://127.0.0.1:9/launchers-hub-ci-no-call"
 # they are short: its value says why, in one clause, and a resolve reporting
 # the link rules unchecked is then the expected outcome. The private hub needs
 # a deploy key a fork's pull request is not given, which is the case it names.
-# It excuses the link rules alone: every exposure document comes from the MCP
-# hub, which every run registers, so a resolve reporting the daemon scopes
-# unchecked fails the plan whatever this variable says.
+# It excuses what reads the manifest of a node: the link rules, and the daemon
+# scopes of a node deployment. Every exposure document comes from the MCP
+# hub, which every run registers, so a resolve reporting the daemon scopes of
+# an exposure deployment unchecked fails the plan whatever this variable says.
 LINK_RULES_UNPROVABLE = "LINK_RULES_UNPROVABLE"
 
 # The name every previewed and launched copy joins under in CI. A copy name is
@@ -2227,9 +2232,10 @@ def refused_summary(refused):
 
 def excused(resolution, unprovable):
     """Whether `unprovable`, the reason LINK_RULES_UNPROVABLE gives, covers
-    every rule an unchecked resolution left unchecked: it covers the link
-    rules alone."""
-    return bool(unprovable) and DAEMON_SCOPES_UNCHECKED_MARK not in resolution.detail
+    every rule an unchecked resolution left unchecked: it covers the rules
+    that read the manifest of a node, the link rules and the daemon scopes of
+    a node deployment, and not the daemon scopes of an exposure deployment."""
+    return bool(unprovable) and EXPOSURE_SCOPES_UNCHECKED_MARK not in resolution.detail
 
 
 def markdown_table(title, headers, rows):
@@ -2266,7 +2272,8 @@ def launches_headline(in_scope, launchable, selected):
 
 def unchecked_note(candidates, resolutions, unprovable):
     """What a run whose caches are short owes its reader: the one reason, and
-    every combination no link rule was checked over. Every combination of the
+    every combination no link rule was checked over, nor the daemon scopes of
+    the nodes whose manifest the caches lack. Every combination of the
     inventory counts, in or out of scope, so a green run says what it left
     unproven whatever the change reaches."""
     unchecked = [

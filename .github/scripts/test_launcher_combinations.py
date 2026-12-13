@@ -3215,6 +3215,15 @@ UNCHECKED = reporting(
     resolved_plan("waldo:v1"),
     "link rules not checked, 1 manifest(s) unavailable: waldo:v1 (not in the nodes cache)",
 )
+#: What a resolve reports of a node whose manifest the caches do not hold:
+#: it checked neither the daemon scopes of that deployment nor a link rule.
+MANIFEST_UNAVAILABLE = reporting(
+    resolved_plan("vlm_router_brain:v1"),
+    "daemon scopes not checked for 1 node deployment(s) whose manifest this machine's "
+    "caches do not hold: vlm_router_brain:v1 (not in the nodes cache)",
+    "link rules not checked, 1 manifest(s) unavailable: vlm_router_brain:v1 "
+    "(not in the nodes cache)",
+)
 #: A resolve that flattened its launcher and checked no daemon scope over it.
 SCOPES_UNCHECKED = reporting(
     resolved_plan("waldo:v1"),
@@ -3469,6 +3478,27 @@ class ResolveTests(unittest.TestCase):
             self.assertIn(f"checked no link rule over these plans: {reason}.", summary)
             self.assertIn("- sim (simulation=waldo)", summary)
 
+    def test_a_node_of_the_unregistered_private_hub_passes_with_its_scopes_unchecked(self):
+        """peppy reports the manifest it lacks twice: it checked no link rule,
+        and no daemon scope of that node's deployment. The reason the caches
+        are short explains both, so a run without the private hub stays
+        green over each combination that deploys one of its nodes."""
+        answers = {("sim.json5", "simulation=waldo", "", ""): MANIFEST_UNAVAILABLE}
+        reason = "the private hub is not registered"
+        with planned({"sim": simulation_launcher("mujoco", "waldo")}, answers,
+                     unprovable=reason) as (_, labels, _plan, summary):
+            self.assertEqual(labels, ["sim (simulation=mujoco)"])
+            self.assertIn("### 🔓 Link rules not checked (1)", summary)
+            self.assertIn("- sim (simulation=waldo)", summary)
+
+    def test_a_node_whose_manifest_the_caches_lack_fails_the_plan_with_no_reason(self):
+        answers = {("sim.json5", "simulation=waldo", "", ""): MANIFEST_UNAVAILABLE}
+        with self.assertRaises(SystemExit) as failure:
+            with planned({"sim": simulation_launcher("mujoco", "waldo")}, answers):
+                pass
+        self.assertIn("vlm_router_brain:v1", str(failure.exception))
+        self.assertIn("run `peppy repo refresh` before planning", str(failure.exception))
+
     def test_a_daemon_scope_refusal_quoting_a_constraint_is_a_broken_launcher(self):
         """The scope is the launcher author's, so a launch refusing it is
         a launcher to fix, never a selection its constraints refuse by
@@ -3508,11 +3538,14 @@ class ResolveTests(unittest.TestCase):
         self.assertIn("sim (simulation=waldo): daemon scopes not checked", str(failure.exception))
         self.assertIn("run `peppy repo refresh` before planning", str(failure.exception))
 
-    def test_the_reason_the_link_rules_went_unchecked_does_not_excuse_the_daemon_scopes(self):
+    def test_the_reason_the_link_rules_went_unchecked_does_not_excuse_an_exposure(self):
         """Every exposure document comes from the MCP hub, which every run
-        registers, so a short private hub explains no unchecked scope."""
+        registers, so a short private hub explains no unchecked scope of an
+        exposure deployment, also beside a node whose manifest it does
+        explain."""
         both = reporting(UNCHECKED, *SCOPES_UNCHECKED["report"])
-        for answer in (SCOPES_UNCHECKED, both):
+        beside_a_node = reporting(MANIFEST_UNAVAILABLE, *SCOPES_UNCHECKED["report"])
+        for answer in (SCOPES_UNCHECKED, both, beside_a_node):
             with self.subTest(answer=answer):
                 answers = {("sim.json5", "simulation=waldo", "", ""): answer}
                 with self.assertRaises(SystemExit) as failure:

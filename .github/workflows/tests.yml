@@ -179,6 +179,14 @@ name: Tests
 # as with `launch`, pushes to main populate and refresh that snapshot while
 # pull requests read it without writing back.
 #
+# `public-hubs` holds the launches of an OpenArm that need the public hubs
+# alone to that: on a daemon whose registry holds no private hub, each of
+# them resolves over the manifest of every node it deploys, and a launch
+# that selects a brain of the OpenArm, a node of the private hub, is
+# rejected before any build, naming the node
+# (.github/scripts/public_hubs.py). It runs on every run that reaches more
+# than metadata, on the smallest runner, and builds nothing.
+#
 # The last job, `test`, is the one status check the org ruleset requires on
 # main. It is green only when every other job of this workflow succeeded or
 # was skipped, so every check a pull request must pass is a job of this
@@ -381,17 +389,18 @@ jobs:
       #
       # The link rules the resolve holds each flat plan to are checked
       # against the manifest of every node the plan deploys, read out of this
-      # machine's caches. The waldo simulation node lives in
-      # Peppy-bot/private-nodes-hub, which only an authenticated reader can
-      # clone, so the action gets a repository deploy key: a read-only one,
-      # scoped to that repository alone, held as the
-      # PRIVATE_NODES_HUB_DEPLOY_KEY secret. The action checks github.com's
+      # machine's caches. The waldo simulation node, the applier of worlds
+      # sim_harness and the brains of an OpenArm, ai_brain_vla and
+      # vlm_router_brain, live in Peppy-bot/private-nodes-hub, which only an
+      # authenticated reader can clone, so the action gets a repository
+      # deploy key: a read-only one, scoped to that repository alone, held as
+      # the PRIVATE_NODES_HUB_DEPLOY_KEY secret. The action checks github.com's
       # host key, loads the key into an ssh-agent of this job's own, which
       # dies with the runner, exports the agent's socket for the daemon to
       # inherit, and registers the private hub. A fork's pull request runs
       # without this repository's secrets, so the key arrives empty, the
-      # private hub stays unregistered, and the plan step names waldo's
-      # manifest as one it could not read.
+      # private hub stays unregistered, and the plan step names the manifest
+      # of each of those nodes as one it could not read.
       - name: Install peppy and register the hub repositories
         id: peppy
         uses: Peppy-bot/peppy/.github/actions/hub-ci-peppy@dev
@@ -481,7 +490,8 @@ jobs:
       # above and talks to no daemon; a combination whose link rules or daemon
       # scopes it could not check fails this step, naming the manifest or the
       # exposure document it could not read, unless the step above set
-      # LINK_RULES_UNPROVABLE and the link rules alone went unchecked, when
+      # LINK_RULES_UNPROVABLE and nothing but the manifest of a node went
+      # unread (the link rules, and the daemon scopes of that node), when
       # those combinations pass, stay out of the plan, and are listed in the
       # run summary under that reason. The plan also holds a refused launch
       # for each launcher with planned launches that has a launchable
@@ -662,8 +672,9 @@ jobs:
       # resolves the launcher under test, and every sibling hub pinned by
       # commit.
       #
-      # The waldo simulation node lives in Peppy-bot/private-nodes-hub, which
-      # only an authenticated reader can clone, so the action gets a
+      # The waldo simulation node, sim_harness and the brains of an OpenArm
+      # live in Peppy-bot/private-nodes-hub, which only an authenticated
+      # reader can clone, so the action gets a
       # repository deploy key: a read-only one, scoped to that repository
       # alone, held as the PRIVATE_NODES_HUB_DEPLOY_KEY secret. The action
       # checks github.com's host key, loads the key into an ssh-agent of this
@@ -836,9 +847,9 @@ jobs:
       # The values are placeholders: the brain's start only checks that each
       # value is set and that the base of the API is an http address, its
       # first search or grab is its first call to the provider or the API,
-      # and no launch here runs one. So no real key is needed, and a pull
-      # request from a fork, which is given no secrets, launches the brain
-      # as well.
+      # and no launch here runs one. So no real key is needed. The brain is
+      # a node of the private hub: a pull request from a fork, whose run
+      # registers no private hub, plans no launch of it.
       - name: Launch every planned combination start to end
         env:
           GEMINI_API_KEY: launchers-hub-ci-no-provider-call
@@ -971,6 +982,71 @@ jobs:
         if: failure()
         run: tail -n 300 "$RUNNER_TEMP/peppy-serve.log" || true
 
+  # What a reader with the public hubs alone launches of an OpenArm, and
+  # what such a reader is refused. The brains of an OpenArm, ai_brain_vla and
+  # vlm_router_brain, are nodes of the private hub, as waldo and sim_harness
+  # are. The daemon of this job gets no deploy key, so its registry holds the
+  # public hubs alone, on every run. The script holds each launch that the
+  # Readme gives to such a reader (an OpenArm with no brain, in MuJoCo and on
+  # hardware) to a resolve that reads the manifest of every node it deploys,
+  # so that none of them comes from the private hub. It holds a launch that
+  # selects a brain to a rejection before any build that names the node and
+  # what to do about it. The job builds and starts no node: the launch job
+  # builds the nodes of those launches.
+  public-hubs:
+    name: Launch an OpenArm with the public hubs alone
+    needs: [scope, wait-for-peppy]
+    if: needs.scope.outputs.any == 'true'
+    # The smallest RunsOn runner: the job resolves a few launchers and builds
+    # nothing.
+    runs-on: runs-on=${{ github.run_id }}/runner=ci-small${{ fromJSON(github.run_attempt) >= 3 && '/spot=false' || '' }}  # custom Peppy AMI
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          # Nothing here pushes, so the job has no use for a writable
+          # credential sitting in .git/config for every later step to inherit.
+          persist-credentials: false
+
+      - name: Install peppy and register the public hub repositories
+        uses: Peppy-bot/peppy/.github/actions/hub-ci-peppy@dev
+
+      # The daemon below builds nothing, but it refuses to boot unless the
+      # apptainer install beside it is ready for unprivileged use, as the
+      # daemon of the discover job does.
+      - name: Ready the bundled apptainer for unprivileged use
+        run: peppy container setup < /dev/null
+
+      - name: Start an isolated peppy daemon
+        run: |
+          set -euo pipefail
+          PEPPY_MESSAGING_PORT=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+          echo "PEPPY_MESSAGING_PORT=$PEPPY_MESSAGING_PORT" >> "$GITHUB_ENV"
+          export PEPPY_MESSAGING_PORT
+
+          nohup peppy service serve --core-node-name "ci-public-hubs-$GITHUB_RUN_ID" \
+            > "$RUNNER_TEMP/peppy-serve.log" 2>&1 &
+          for _ in $(seq 1 30); do
+            if [ -f "$PEPPY_HOME/daemon_state.json5" ]; then exit 0; fi
+            sleep 1
+          done
+          echo "daemon did not come up; serve log:" >&2
+          cat "$RUNNER_TEMP/peppy-serve.log" >&2
+          exit 1
+
+      - name: Fill the caches the launches resolve against
+        run: peppy repo refresh --strict
+
+      - name: Resolve the public launches and refuse the private brains
+        run: python3 .github/scripts/public_hubs.py
+
+      - name: Show the end of the daemon's log
+        if: failure()
+        run: tail -n 300 "$RUNNER_TEMP/peppy-serve.log" || true
+
   # The lockfile, .github/workflows/actions.lock, holds the commit of each
   # action that the workflows of this repository use, and GitHub Actions runs
   # that commit only. This job fails when the lockfile does not agree with
@@ -1011,7 +1087,7 @@ jobs:
   # when every job above succeeded or was skipped, so a red job blocks the
   # merge whichever job it ran in.
   test:
-    needs: [scope, wait-for-peppy, discover, launch, workflow-e2e, lockfile]
+    needs: [scope, wait-for-peppy, discover, launch, workflow-e2e, public-hubs, lockfile]
     # Runs whatever happened above: on the default condition a failed or
     # cancelled job would leave this check unreported instead of red.
     if: always()

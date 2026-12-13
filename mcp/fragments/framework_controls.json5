@@ -10,7 +10,7 @@
 // every launcher that deploys the endpoint can read the fleet and halt the
 // stack. The scope does not give clear_halt, so the endpoint serves no
 // fleet.clear_halt, and an MCP client clears no halt: the operator clears it
-// with `peppy fleet clear-halt`. The launcher that includes this fragment
+// with `peppy stack clear-halt`. The launcher that includes this fragment
 // gives the stack target its scope with a `set_daemon_scopes` adjustment on
 // framework_controls_inst: the robot options of that launcher, a description
 // for each, the features of each option (the name a client adds it by, the

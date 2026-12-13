@@ -14,6 +14,19 @@ from unittest.mock import patch
 import workflow_bundle_e2e as e2e
 
 
+def stack_listing(leases: list[dict]) -> str:
+    return json.dumps({"core_nodes": [{"leases": None}, {"leases": leases}]})
+
+
+class StackLeasesTest(unittest.TestCase):
+    def test_participants_alone_cannot_confirm_release(self) -> None:
+        output = json.dumps({"core_nodes": [{"leases": None}]})
+        with patch.object(e2e, "run_peppy") as run:
+            run.return_value.stdout = output
+            with self.assertRaisesRegex(e2e.VerificationError, "no lease data"):
+                e2e.assert_lease_released("alpha")
+
+
 class FakeStreamingProcess:
     """Pipe-backed stand-in for `subprocess.Popen` yielding scripted JSON lines.
 
@@ -215,7 +228,7 @@ class VerificationPathsTests(unittest.TestCase):
                 ),
             ]
         )
-        fleet_free = json.dumps({"leases": []})
+        stack_free = stack_listing([])
         robots_free = json.dumps(
             {
                 "outcome": "completed",
@@ -229,8 +242,8 @@ class VerificationPathsTests(unittest.TestCase):
         def fake_run(cmd, **_kwargs):
             if cmd[:4] == ["peppy", "node", "call", "workflow_director_inst"] and cmd[4] == "run":
                 return self._completed_proc(refuse_stdout, returncode=e2e.EXIT_FAILED)
-            if cmd[:3] == ["peppy", "fleet", "list"]:
-                return self._completed_proc(fleet_free)
+            if cmd == ["peppy", "stack", "list", "--json"]:
+                return self._completed_proc(stack_free)
             if cmd[:5] == ["peppy", "node", "call", "workflow_director_inst", "robots"]:
                 return self._completed_proc(robots_free)
             raise AssertionError(f"unexpected command: {cmd}")
@@ -273,13 +286,13 @@ class VerificationPathsTests(unittest.TestCase):
                 return self._completed_proc(
                     json.dumps({"outcome": "completed", "response": {}})
                 )
-            if cmd[:3] == ["peppy", "fleet", "list"]:
+            if cmd == ["peppy", "stack", "list", "--json"]:
                 leases = (
                     [{"robot": "alpha", "holder": "workflow_director_inst", "name": "run r2", "open": False}]
                     if leased
                     else []
                 )
-                return self._completed_proc(json.dumps({"leases": leases}))
+                return self._completed_proc(stack_listing(leases))
             if cmd[:5] == ["peppy", "node", "call", "workflow_director_inst", "robots"]:
                 return self._completed_proc(
                     json.dumps(
@@ -332,13 +345,13 @@ class VerificationPathsTests(unittest.TestCase):
         fake_proc.send_signal = release_on_signal  # type: ignore[method-assign]
 
         def fake_run(cmd, **_kwargs):
-            if cmd[:3] == ["peppy", "fleet", "list"]:
+            if cmd == ["peppy", "stack", "list", "--json"]:
                 leases = (
                     [{"robot": "alpha", "holder": "workflow_director_inst", "name": "run r3", "open": False}]
                     if leased
                     else []
                 )
-                return self._completed_proc(json.dumps({"leases": leases}))
+                return self._completed_proc(stack_listing(leases))
             if cmd[:5] == ["peppy", "node", "call", "workflow_director_inst", "status"]:
                 return self._completed_proc(
                     json.dumps({"outcome": "completed", "response": {"state": "aborted"}})
@@ -627,7 +640,7 @@ class FakeDirector:
         self.abort_calls: list[list[str]] = []
 
     def run(self, cmd: list[str], **_kwargs) -> subprocess.CompletedProcess[str]:
-        if cmd[:3] == ["peppy", "fleet", "list"]:
+        if cmd == ["peppy", "stack", "list", "--json"]:
             leases = (
                 []
                 if self.lease is None
@@ -640,7 +653,7 @@ class FakeDirector:
                     }
                 ]
             )
-            return completed_proc(json.dumps({"leases": leases}))
+            return completed_proc(stack_listing(leases))
         if cmd[:4] != ["peppy", "node", "call", "workflow_director_inst"]:
             raise AssertionError(f"unexpected command: {cmd}")
         member = cmd[4]

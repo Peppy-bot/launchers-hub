@@ -199,12 +199,15 @@ def move_gripper_step(
 
 
 def hold_step(step_id: str) -> dict[str, Any]:
-    """Build a `wait_until` step whose condition stays false, so its lane waits in it."""
+    """Hold the lane while a second CLI process checks the lease and interrupts it.
+
+    The assumption checks the gripper. Polling a service here would make the
+    journal's call count depend on when the interrupt reaches the director.
+    """
     return {
         "id": step_id,
         "timeout_s": 120,
-        "wait_until": "size(names.gripper_names) == 0",
-        "poll_s": 0.5,
+        "wait_until": "false",
     }
 
 
@@ -485,11 +488,14 @@ def call_service(
     return outcome["response"]
 
 
-def fleet_leases_for(robot: str) -> list[dict[str, Any]]:
-    """Return active fleet leases for `robot` from `peppy fleet list --json`."""
-    proc = run_peppy(["fleet", "list", "--json"], expected_code=EXIT_COMPLETED)
-    listing = json.loads(proc.stdout)
-    return [lease for lease in listing.get("leases", []) if lease.get("robot") == robot]
+def stack_leases_for(robot: str) -> list[dict[str, Any]]:
+    """Read active leases from the stack's coordinators and standalone daemons."""
+    proc = run_peppy(["stack", "list", "--json"], expected_code=EXIT_COMPLETED)
+    sections = json.loads(proc.stdout)["core_nodes"]
+    listings = [node["leases"] for node in sections if node["leases"] is not None]
+    if not listings:
+        raise VerificationError("stack list returned no lease data")
+    return [lease for leases in listings for lease in leases if lease["robot"] == robot]
 
 
 def assert_lease_held(robot: str, run_id: str, *, open_for_take_over: bool = False) -> None:
@@ -498,7 +504,7 @@ def assert_lease_held(robot: str, run_id: str, *, open_for_take_over: bool = Fal
     The lease is closed while the run runs, and open for a take-over while the
     run is suspended.
     """
-    leases = fleet_leases_for(robot)
+    leases = stack_leases_for(robot)
     expected_name = f"run {run_id}"
     if len(leases) != 1:
         raise VerificationError(
@@ -518,8 +524,8 @@ def assert_lease_held(robot: str, run_id: str, *, open_for_take_over: bool = Fal
 
 
 def assert_lease_released(robot: str) -> None:
-    """Assert no lease remains on `robot` in fleet listing and director robots listing."""
-    leases = fleet_leases_for(robot)
+    """Assert no lease remains on `robot` in the stack and director listings."""
+    leases = stack_leases_for(robot)
     if leases:
         raise VerificationError(f"expected no lease on {robot!r}, found {leases!r}")
 

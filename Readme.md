@@ -473,7 +473,15 @@ holds the copy a launch names and the joined copy to the instances `peppy
 stack resolve` previewed for them, every one of them running, so a plain
 join that comes up under the fragment's default commander, where the
 launcher's entry gives it another, fails the launch. The [skip
-file](.github/unlaunchable-nodes.json5) lists the hardware the runner lacks.
+file](.github/unlaunchable-nodes.json5) lists the hardware the runner lacks,
+and both brains of an OpenArm: they are nodes of the private node repository
+whose image holds their source, so this public repository's CI resolves each
+combination that selects one, holds it to the link rules and the daemon
+scopes, and neither builds nor starts it. The launch job launches with
+`--no-prebuild`, so no launch builds a brain for a later join either. The job
+`public-hubs` holds the launches of an OpenArm that need the public
+repositories alone to a daemon with no private repository, and a launch that
+selects a brain there to its rejection.
 Structural checks and runtime startup checks are separate results.
 
 A launch or a join of a simulated robot returns only once the simulation

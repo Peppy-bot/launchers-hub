@@ -3499,6 +3499,20 @@ class ResolveTests(unittest.TestCase):
         self.assertIn("vlm_router_brain:v1", str(failure.exception))
         self.assertIn("run `peppy repo refresh` before planning", str(failure.exception))
 
+    def test_a_brain_of_the_private_hub_is_resolved_and_not_launched(self):
+        """The image of a brain holds its source, and the log of the launch
+        job and the disk its launches build on are open to a reader of this
+        public repository: the skip file keeps each brain out of the plan."""
+        skips = combinations.read_node_reasons(ROOT / ".github/unlaunchable-nodes.json5")
+        candidate = combinations.Candidate(
+            "openarm_simulation", "openarm_simulation.json5", "simulation=mujoco", "", "", local=False)
+        for brain in ("ai_brain_vla", "vlm_router_brain"):
+            with self.subTest(brain=brain):
+                answer = resolved_plan("sim_mujoco:v1", f"{brain}:v1")
+                resolution = combinations.resolution_of(candidate, answer, skips)
+                self.assertIs(resolution.verdict, combinations.Verdict.SKIPPED)
+                self.assertIn(f"deploys {brain}: a node of the private hub", resolution.detail)
+
     def test_a_daemon_scope_refusal_quoting_a_constraint_is_a_broken_launcher(self):
         """The scope is the launcher author's, so a launch refusing it is
         a launcher to fix, never a selection its constraints refuse by
@@ -4647,7 +4661,7 @@ class LaunchVariableTests(unittest.TestCase):
             self.assertEqual(
                 combinations.launch_command(plan.refused[0]),
                 ["peppy", "stack", "launch", "fleet", "--join", "openarm_v2:bravo",
-                 "--node-build-idle-timeout-secs", "900"])
+                 "--no-prebuild", "--node-build-idle-timeout-secs", "900"])
 
     def test_a_launcher_whose_skipped_joins_alone_need_launch_variables_has_no_refused_launch(self):
         # The launch of the file starts no brain and needs no variable. Each
@@ -4797,6 +4811,8 @@ def launched(launches, peppy):
 
 
 IDLE = ["--node-build-idle-timeout-secs", "900"]
+# What ends a launch: it builds the nodes it runs alone, under the idle budget.
+LAUNCH_END = ["--no-prebuild", *IDLE]
 
 WALDO_OPENARM = combinations.Stand("waldo", "openarm_v2")
 MUJOCO_OPENARM = combinations.Stand("sim_mujoco", "openarm_v2")
@@ -4808,7 +4824,7 @@ class LaunchTests(unittest.TestCase):
         peppy = FakePeppy()
         outcomes, log = launched([a_launch(words="simulation=mujoco", local=True)], peppy)
         self.assertEqual(peppy.commands, [
-            ["peppy", "stack", "launch", "fleet", "--with", "simulation=mujoco", "--local", *IDLE],
+            ["peppy", "stack", "launch", "fleet", "--with", "simulation=mujoco", "--local", *LAUNCH_END],
             ["peppy", "stack", "list"],
             ["peppy", "stack", "reset"],
         ])
@@ -4820,7 +4836,7 @@ class LaunchTests(unittest.TestCase):
         peppy = FakePeppy()
         outcomes, _ = launched([a_launch(launch_joins=("openarm_v2",))], peppy)
         self.assertEqual(peppy.commands, [
-            ["peppy", "stack", "launch", "fleet", "--join", "openarm_v2:bravo", *IDLE],
+            ["peppy", "stack", "launch", "fleet", "--join", "openarm_v2:bravo", *LAUNCH_END],
             ["peppy", "stack", "list", "--json"],
             ["peppy", "stack", "list"],
             ["peppy", "stack", "reset"],
@@ -4833,13 +4849,13 @@ class LaunchTests(unittest.TestCase):
     def test_a_flat_launcher_launches_by_name_alone(self):
         peppy = FakePeppy()
         launched([a_launch("rust_robot")], peppy)
-        self.assertEqual(peppy.commands[0], ["peppy", "stack", "launch", "rust_robot", *IDLE])
+        self.assertEqual(peppy.commands[0], ["peppy", "stack", "launch", "rust_robot", *LAUNCH_END])
 
     def test_a_join_comes_up_beside_the_files_copies_and_is_held_to_its_preview(self):
         peppy = FakePeppy()
         outcomes, _ = launched([a_launch(join_option="openarm_v2", join_words="recorder=lerobot_recorder")], peppy)
         self.assertEqual(peppy.commands, [
-            ["peppy", "stack", "launch", "fleet", *IDLE],
+            ["peppy", "stack", "launch", "fleet", *LAUNCH_END],
             ["peppy", "stack", "join", "openarm_v2:bravo", "--with", "recorder=lerobot_recorder", *IDLE],
             ["peppy", "stack", "list", "--json"],
             ["peppy", "stack", "list"],
@@ -4925,7 +4941,7 @@ class LaunchTests(unittest.TestCase):
         outcomes, log = launched([a_refused_launch(launch_joins=("openarm_sim",))], peppy)
         self.assertEqual(list(zip(peppy.commands, peppy.without)), [
             (["peppy", "stack", "list", "--json"], ()),
-            (["peppy", "stack", "launch", "simulation_mcp", "--join", "openarm_sim:bravo", *IDLE],
+            (["peppy", "stack", "launch", "simulation_mcp", "--join", "openarm_sim:bravo", *LAUNCH_END],
              ("GEMINI_API_KEY",)),
             (["peppy", "stack", "list", "--json"], ()),
             (["peppy", "stack", "reset"], ()),
@@ -4994,7 +5010,7 @@ class LaunchTests(unittest.TestCase):
         self.assertEqual([outcome.status for outcome in outcomes], [combinations.Status.FAILED])
         self.assertEqual(
             outcomes[0].detail,
-            f"`peppy stack launch simulation_mcp {' '.join(IDLE)}` with GEMINI_API_KEY, "
+            f"`peppy stack launch simulation_mcp {' '.join(LAUNCH_END)}` with GEMINI_API_KEY, "
             "OPENAI_COMPATIBLE_API_BASE was refused, and its message does not say that a set is "
             "held in part")
 
@@ -5004,7 +5020,7 @@ class LaunchTests(unittest.TestCase):
         self.assertEqual([outcome.status for outcome in outcomes], [combinations.Status.FAILED])
         self.assertEqual(
             outcomes[0].detail,
-            f"`peppy stack launch simulation_mcp {' '.join(IDLE)}` without GEMINI_API_KEY exited 0; "
+            f"`peppy stack launch simulation_mcp {' '.join(LAUNCH_END)}` without GEMINI_API_KEY exited 0; "
             "a launch without the launch variables it needs is refused before it builds anything")
         self.assertEqual(peppy.commands[-1], ["peppy", "stack", "reset"])
 
@@ -5013,7 +5029,7 @@ class LaunchTests(unittest.TestCase):
         self.assertEqual([outcome.status for outcome in outcomes], [combinations.Status.FAILED])
         self.assertEqual(
             outcomes[0].detail,
-            f"`peppy stack launch simulation_mcp {' '.join(IDLE)}` was refused, and its message does "
+            f"`peppy stack launch simulation_mcp {' '.join(LAUNCH_END)}` was refused, and its message does "
             "not name `OPENROUTER_API_KEY`")
 
     def test_a_refusal_after_the_launch_added_a_node_fails(self):
@@ -5026,9 +5042,9 @@ class LaunchTests(unittest.TestCase):
         peppy = FakePeppy(failing=[["peppy", "stack", "launch", "fleet"]])
         outcomes, log = launched([a_launch("fleet"), a_launch("rust_robot")], peppy)
         self.assertEqual(peppy.commands, [
-            ["peppy", "stack", "launch", "fleet", *IDLE],
+            ["peppy", "stack", "launch", "fleet", *LAUNCH_END],
             ["peppy", "stack", "reset"],
-            ["peppy", "stack", "launch", "rust_robot", *IDLE],
+            ["peppy", "stack", "launch", "rust_robot", *LAUNCH_END],
             ["peppy", "stack", "list"],
             ["peppy", "stack", "reset"],
         ])
@@ -5050,7 +5066,7 @@ class LaunchTests(unittest.TestCase):
         peppy = FakePeppy(failing=[["peppy", "stack", "reset"]])
         outcomes, _ = launched([a_launch("fleet"), a_launch("rust_robot"), a_launch("python_robot")], peppy)
         self.assertEqual(peppy.commands[-1], ["peppy", "stack", "reset"])
-        self.assertNotIn(["peppy", "stack", "launch", "rust_robot", *IDLE], peppy.commands)
+        self.assertNotIn(["peppy", "stack", "launch", "rust_robot", *LAUNCH_END], peppy.commands)
         self.assertEqual([outcome.status for outcome in outcomes], [
             combinations.Status.FAILED, combinations.Status.NOT_LAUNCHED, combinations.Status.NOT_LAUNCHED,
         ])

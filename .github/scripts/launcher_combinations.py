@@ -2367,6 +2367,14 @@ def plan_summary(candidates, in_scope, resolutions, launchable, selected, units_
 # not a mid-build abort that names no culprit.
 BUILD_IDLE_TIMEOUT = ["--node-build-idle-timeout-secs", "900"]
 
+# A launch builds the nodes it runs, and no more. Without this, a launch also
+# builds each node that a join of an option of its `robot_membership` scope
+# can bring: for simulation_mcp, the brain of its OpenArm, a node of the
+# private hub that no runner of this public repository builds (see
+# .github/unlaunchable-nodes.json5). A planned join builds the nodes of its
+# copy.
+NO_PREBUILD = ["--no-prebuild"]
+
 STACK_RESET = ["peppy", "stack", "reset"]
 
 
@@ -2524,7 +2532,7 @@ def launch_command(launch):
         argv += ["--join", f"{option}:{COPY_NAME}"]
     if launch.local:
         argv.append("--local")
-    return argv + BUILD_IDLE_TIMEOUT
+    return argv + NO_PREBUILD + BUILD_IDLE_TIMEOUT
 
 
 def join_command(launch):

@@ -55,7 +55,8 @@ name: Tests
 # document of every exposure deployment, so `discover` boots a daemon of its
 # own and refreshes the hub repositories into this machine's caches before it
 # plans; a resolve reporting either family unchecked fails the job, except
-# where the link rules alone went unchecked for a reason the workflow
+# where nothing but the manifest of a node went unread (the link rules, and
+# the daemon scopes of that node's deployment) for a reason the workflow
 # tolerates, a fork's pull request with no deploy key for the private hub:
 # there the run summary names every combination left unproven and the job
 # stays green. A resolve refusing the daemon scopes fails the job as a broken
@@ -126,8 +127,8 @@ name: Tests
 # use, boot an isolated daemon. The rebuildable caches live on the sticky
 # disk of each shard: apptainer's pulled layers, uv's wheels and interpreters,
 # the daemon's container build cache (the crates.io registry and sccache the
-# Rust nodes compile through), the model weights the simulated brain
-# downloads, waldo's state directory, which holds its asset store (the
+# Rust nodes compile through), waldo's state directory, which holds its
+# asset store (the
 # catalogue, scene and robot files the simulation downloads, each under a key
 # whose digest pins its bytes) and its viewer certificates, and the daemon's
 # build artifact cache, where every built node image sits under the
@@ -149,7 +150,7 @@ name: Tests
 # but never writes it; every push to main launches every combination, and that
 # run is what keeps main's snapshot current. Nothing kept there may be state
 # one run depends on another having written, only what apptainer, uv, the
-# daemon, the brain and waldo rebuild or download again from scratch. All of
+# daemon and waldo rebuild or download again from scratch. All of
 # it but the viewer certificates is keyed by content, so an entry is either a
 # hit for the same bytes or a miss; waldo makes a certificate when it finds
 # none, and replaces one before it expires. The fingerprint does not cover a
@@ -605,17 +606,6 @@ jobs:
       # The apptainer cache is named too: the daemon this job boots inherits
       # the environment, so every node image it builds pulls its base layers
       # through (and into) the cache.
-      #
-      # So is the directory ai_brain_vla keeps its model weights in.
-      # The simulated brain runs the sam3_siglip perception model, whose
-      # first load on a machine downloads 7 GB of weights, each file pinned
-      # by its hash, and continues a download that a stopped node left.
-      # `peppy stack launch` forwards its environment to the nodes it starts,
-      # and a node's container sees the runner's home with the sticky disk
-      # under it. A brain lives for seconds in a launch, so one download
-      # spans many launches, and the next run too when the launches of a run
-      # do not complete it: the snapshot of the disk carries the partial
-      # file. The launches and runs after that find the weights.
       - uses: runs-on/action@v2.5.0
         with:
           sticky_cache: custom,path=~/.cache/launchers-hub-ci
@@ -629,7 +619,6 @@ jobs:
         run: |
           echo "CI_CACHE_DIR=$HOME/.cache/launchers-hub-ci" >> "$GITHUB_ENV"
           echo "APPTAINER_CACHEDIR=$HOME/.cache/launchers-hub-ci/apptainer-cache" >> "$GITHUB_ENV"
-          echo "AI_BRAIN_VLA_WEIGHTS=$HOME/.cache/launchers-hub-ci/openarm_ai_brain_vla_weights" >> "$GITHUB_ENV"
 
       # Every node image bootstraps from a base on Docker Hub, and an
       # anonymous pull is charged against a quota tied to the address it comes
@@ -831,29 +820,26 @@ jobs:
       # discover job uploaded: its labels and launch words are data that the
       # planner reads, never source that the shell parses.
       #
-      # vlm_router_brain stops at its start when no key reaches a model it
-      # starts on: Gemini Robotics-ER, whose key is GEMINI_API_KEY, and
-      # gpt-6-astra, whose key is OPENROUTER_API_KEY. A launch forwards its
-      # environment to the nodes it starts, so both keys are set here. A
-      # join of a launcher that names launch variables runs without them,
-      # so the brain of each OpenArm that such a join starts gets the values
-      # that the daemon kept from the launch. simulation_mcp names an
-      # `any_of` of two sets, OPENAI_COMPATIBLE_API_BASE and
-      # OPENAI_COMPATIBLE_API_KEY, else GEMINI_API_KEY: the first launch of
-      # it that needs the `any_of` holds the first set, which the planner
-      # gives (its `GIVEN_VALUE`), so its brain comes up through the API,
-      # and the other launches take GEMINI_API_KEY from here. A refused
-      # launch holds the API's base without its key, beside GEMINI_API_KEY.
-      # The values are placeholders: the brain's start only checks that each
-      # value is set and that the base of the API is an http address, its
-      # first search or grab is its first call to the provider or the API,
-      # and no launch here runs one. So no real key is needed. The brain is
-      # a node of the private hub: a pull request from a fork, whose run
-      # registers no private hub, plans no launch of it.
+      # No launch here builds or starts a brain of an OpenArm. Both brains
+      # are nodes of the private hub, whose image holds their source, and
+      # this repository is public: the skip file keeps each combination that
+      # deploys one out of the plan (.github/unlaunchable-nodes.json5), and
+      # the planner launches with --no-prebuild, so no launch builds one for
+      # a later join. The discover job still resolves each of those
+      # combinations and holds it to the link rules and the daemon scopes.
+      #
+      # A launch of simulation_mcp needs launch variables all the same,
+      # because a join through its framework endpoint can start the router
+      # brain. It names an `any_of` of two sets, OPENAI_COMPATIBLE_API_BASE
+      # and OPENAI_COMPATIBLE_API_KEY, else GEMINI_API_KEY: the first launch
+      # of it that needs the `any_of` holds the first set, which the planner
+      # gives (its `GIVEN_VALUE`), and the other launches take
+      # GEMINI_API_KEY from here. A refused launch holds the API's base
+      # without its key, beside GEMINI_API_KEY. The values are placeholders:
+      # no launch here calls a provider or an API, so no real key is needed.
       - name: Launch every planned combination start to end
         env:
           GEMINI_API_KEY: launchers-hub-ci-no-provider-call
-          OPENROUTER_API_KEY: launchers-hub-ci-no-provider-call
           SHARD: ${{ matrix.shard }}
           SHARDS: ${{ strategy.job-total }}
         run: |

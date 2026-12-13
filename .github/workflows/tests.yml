@@ -48,7 +48,8 @@ name: Tests
 # launcher's whole selection space to the structural checks a launch would
 # run, and `peppy stack resolve` splits the combinations into the launchable,
 # the refused (the launcher's own constraints, quoted), and the skipped (a
-# deployed node needs hardware the runner has none of, per
+# deployed node needs hardware the runner has none of, or is a node of the
+# private hub whose image holds its source, per
 # .github/unlaunchable-nodes.json5). The resolve also holds each flat plan to
 # the link rules a launch would reject it for, reading the manifest of every
 # node it deploys, and to the daemon scope rules, reading the exposure
@@ -75,9 +76,12 @@ name: Tests
 # launches of its shard one after the other: `peppy
 # stack launch` resolves the launcher, adds each deployment's node, builds its
 # container image, and runs it, returning only once every node has ended its
-# setup. A launch of `simulation_mcp` also builds, and starts none of, the
-# nodes of each robot and feature its framework endpoint's scope offers, so
-# a later join of one of them builds nothing. Before any launch, the job runs
+# setup. The job launches with `--no-prebuild`: without it, a launch of
+# `simulation_mcp` also builds the nodes of each robot its framework
+# endpoint's scope offers, the router brain of its OpenArm among them, a
+# node of the private hub that no runner of this public repository builds.
+# So a launch here builds the nodes it starts, and a planned join builds the
+# nodes of its copy. Before any launch, the job runs
 # each refused launch of the plan without the launch variables it needs: it
 # must be refused, with a message that names each of them, and the stack
 # must hold the nodes it held before, so the launch added and built none. A simulated robot's initializer ends its setup when the simulation

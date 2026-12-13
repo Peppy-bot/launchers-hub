@@ -184,7 +184,10 @@ Every OpenArm of this launcher runs
 [vlm_router_brain](../openarm/fragments/vlm_router_brain.json5), the brain
 whose models are hosted vision-language models: the entry of `openarm_sim`
 selects it, at launch and in each join, so no client adds an OpenArm
-without a brain. The launcher sets both of its models to Gemini
+without a brain. The brain is a node of the private node repository, as
+Waldo and the applier of worlds are, and the launch builds it, so this
+launcher needs that repository registered whatever it selects
+([Options that need the private node repository](../Readme.md#options-that-need-the-private-node-repository)). The launcher sets both of its models to Gemini
 Robotics-ER, `gemini-robotics-er-2-preview`: the perception model, which
 finds the items, and the manipulation model, which aligns the grab and the
 place. `brain.get_model` on the robots' endpoint reports it for both roles.
@@ -417,7 +420,9 @@ lists and places every robot whatever its commander and its model:
 `--with mujoco,world_control=none` is the robots', the framework's and the
 workflows' endpoints under MuJoCo, where `stack.join` adds a robot as it
 does under Waldo; `--with mujoco` on its own is refused, since the world's
-endpoint needs Waldo. Every simulation stands any number of robots at once. The
+endpoint needs Waldo. That launch deploys no Waldo and no applier of worlds,
+and it still builds the router brain of its OpenArms, so it needs the
+private node repository as the bare launch does. Every simulation stands any number of robots at once. The
 framework's endpoint adds a robot only while the stack holds fewer than
 four robots of its options, counting the ones named at launch and joined
 from the command line; the limit holds for that endpoint alone.

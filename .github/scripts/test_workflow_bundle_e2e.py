@@ -180,7 +180,9 @@ class CanonicalJsonAndArchiveTests(unittest.TestCase):
             self.assertEqual(stage["actions"]["arm"]["tree"]["id"], e2e.STAGE_STEPS[stage["id"]])
             self.assertTrue(1 <= len(stage["label"]) <= 120)
         hold = doc["stages"][1]["actions"]["arm"]["tree"]
-        self.assertEqual(hold["wait_until"], "size(names.gripper_names) == 0")
+        self.assertEqual(hold["wait_until"], "false")
+        self.assertEqual(doc["assumptions"]["has_gripper"]["check"], "size(names.gripper_names) == 1")
+        self.assertEqual(doc["success"], "size(names.gripper_names) == 1")
         self.assertEqual(e2e.step_name(e2e.STAGE_HOLD), "arm.hold_for_suspend")
         # No assumption without a check, so a run needs no confirmation.
         self.assertTrue(all("check" in item for item in doc["assumptions"].values()))

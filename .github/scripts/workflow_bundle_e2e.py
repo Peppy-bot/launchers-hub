@@ -199,12 +199,15 @@ def move_gripper_step(
 
 
 def hold_step(step_id: str) -> dict[str, Any]:
-    """Build a `wait_until` step whose condition stays false, so its lane waits in it."""
+    """Hold the lane while a second CLI process checks the lease and interrupts it.
+
+    The assumption checks the gripper. Polling a service here would make the
+    journal's call count depend on when the interrupt reaches the director.
+    """
     return {
         "id": step_id,
         "timeout_s": 120,
-        "wait_until": "size(names.gripper_names) == 0",
-        "poll_s": 0.5,
+        "wait_until": "false",
     }
 
 

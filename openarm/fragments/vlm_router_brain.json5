@@ -27,6 +27,9 @@
 // governor sizes both on the way down. The brain's
 // tools are listed on the stack's endpoint as this robot's, so a model
 // drives it by the robot's name beside the direct moves.
+// The node is one of private-nodes-hub, the private node repository: a
+// launch or a join that selects this brain is rejected, naming the node,
+// where that repository is not registered.
 {
   peppy_schema: "launcher_fragment/v1",
 

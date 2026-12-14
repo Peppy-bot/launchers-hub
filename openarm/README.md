@@ -169,7 +169,10 @@ A copy's `brain` axis adds a brain, the environment aware action layer
 serving `item_perception`, `item_manipulation` and `brain_model` over the
 backbone's `limb_motion`: `ai_brain_vla`, whose models run on the GPU of its
 machine, or `vlm_router_brain`, whose models are hosted vision-language
-models it reaches over the network. Either composes with the selected
+models it reaches over the network. Both are nodes of the private node
+repository, so a copy selects one only where that repository is registered,
+and an OpenArm runs without a brain everywhere else
+([Options that need the private node repository](../Readme.md#options-that-need-the-private-node-repository)). Either composes with the selected
 commander: the operator and the brain send the same kind of goal to the
 same producer, and it places the chest camera at the time of each picture
 by the initializer's `sensor_mounts` and a lookup of the transform server's
@@ -551,7 +554,7 @@ requirements and the full option table.
 ## Troubleshooting
 
 **`deployment <id>: Dependencies missing from nodes cache (...): <name>:<tag>`**
-The repo providing that node isn't registered with the daemon. Run `peppy repo add /path/to/<repo>` and `peppy repo refresh`, then launch again.
+The repo providing that node isn't registered with the daemon. Run `peppy repo add /path/to/<repo>` and `peppy repo refresh`, then launch again. For `vlm_router_brain:v1`, `ai_brain_vla:v1`, `waldo:v1` and `sim_harness:v1`, that repo is the private node repository: register it where you have access to it, or launch without the option that deploys the node ([Options that need the private node repository](../Readme.md#options-that-need-the-private-node-repository)).
 
 **The launch stalls on the simulation's build**
 The first build pulls the sim base image and can outlive the daemon's idle timeout. Build it once beforehand with a longer timeout, then launch:

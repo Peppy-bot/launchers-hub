@@ -1,8 +1,8 @@
 // A simulated OpenArm: the backbone that governs the limbs the simulation
 // stands, the server of its tree of frames, and the robot's own axes: its
 // model, the commander that leads it, the recorder that films it, its camera
-// rig, its brain and its motion planner. The `model` axis carries the
-// initializer, which names the model the simulation stands.
+// rig and its motion planner. The `model` axis carries the initializer,
+// which names the model the simulation stands.
 //
 // This file writes only the instances it deploys. The launcher's simulation
 // axis supplies simulation_inst, and the launcher that selects this robot
@@ -21,7 +21,7 @@
           // The governor band is a required node argument, as is the
           // startup EE-speed cap; the web panel streams live caps.
           arguments: {
-            // Joint-led command pairings; each stack commander's entry selects pose mode.
+            // Joint-led command pairings; the headset adjustment selects pose mode.
             upstream_mode: "joints",
             control_rate_hz: 100,
             // Match the limbs' measured-state cadence.
@@ -37,16 +37,15 @@
             start_tolerance_rad: 0.05,
             collision_governor_enabled: true,
             max_stream_ee_velocity_m_s: 0.5,
-            // Two limb_states periods: the worst wait measured in Waldo, plus one dropped sample.
+            // Two limb_states periods: the worst wait measured in simulation, plus one dropped sample.
             lookup_timeout_s: 0.1,
             // Below the 2 s that each caller of the stop waits, robot.stop's
             // deadline_ms on the robots' MCP endpoint (mcp-hub
-            // robot/robot_control.json5), the headset's call_timeout_s
-            // (nodes-hub xr_commander/src/xr_commander/fleet.py) and the
-            // Waldo commander's CALL_TIMEOUT (nodes-hub
-            // waldo_commander/src/fleet.rs), by 0.5 s for the call's round
-            // trip, as the botshare base's: a stop the backbone does not
-            // answer gives its own error before its caller's wait runs out.
+            // robot/robot_control.json5) and the headset's call_timeout_s
+            // (nodes-hub xr_commander/src/xr_commander/fleet.py), by 0.5 s
+            // for the call's round trip, as the botshare base's: a stop the
+            // backbone does not answer gives its own error before its
+            // caller's wait runs out.
             stop_answer_timeout_s: 1.5,
           },
           links: {
@@ -69,9 +68,8 @@
             // keeps its launch-time band, enable and EE-speed cap. The
             // adjustments below release the sockets the selected leader
             // drives, and the leader pairs into them from its own fragment;
-            // under the stack's commander, the headset or the Waldo
-            // commander, the backbone pairs its pose and gripper sockets into
-            // it in pose mode.
+            // under the stack's headset the backbone pairs its pose and
+            // gripper sockets into the headset in pose mode.
             collision_ctrl: { vacant: "no leader produces governor_control: the launch-time band, enable and EE-speed cap stand" },
             leader_left_arm: { vacant: "no leader streams joint commands: arm moves arrive as limb_motion actions" },
             leader_right_arm: { vacant: "no leader streams joint commands: arm moves arrive as limb_motion actions" },
@@ -169,17 +167,6 @@
       options: { none: "../../common/fragments/none.json5", cameras_sim: "cameras_sim.json5" },
     },
     {
-      // The robot's brain. task_director deploys the router brain and,
-      // beside it, the task director, which runs a task given in words on
-      // this robot through the brain's skills and the robot's contracts.
-      name: "brain", cardinality: "zero_or_one", provides: ["brain_inst"],
-      options: {
-        ai_brain_vla: "ai_brain_vla.json5",
-        vlm_router_brain: "vlm_router_brain.json5",
-        task_director: { fragments: ["vlm_router_brain.json5", "task_director.json5"] },
-      },
-    },
-    {
       name: "motion_planner", cardinality: "zero_or_one", provides: ["planner_inst"],
       options: { motion_planner: "motion_planner.json5" },
     },
@@ -190,22 +177,16 @@
     { when: { camera_rig: "cameras_sim" },
       requires: [{ model: "openarm_v2" }],
       reason: "the simulations render a rig on a v2 only; select openarm_v2, or camera_rig=none" },
-    // The rig's streams need a consumer; a brain is one, looking through
-    // the chest camera the launcher binds to it.
+    // The rig's streams need a consumer: the recorder films them, the
+    // robots' MCP endpoint publishes them as resources and tools, and the
+    // stack's headset shows them in its panels.
     { when: { camera_rig: "cameras_sim" },
       requires: [
         { recorder: "lerobot_recorder" },
         { robot_control: "robot_control" },
         { stack_commander: "xr_commander", robot_commander: "none" },
-        { brain: ["ai_brain_vla", "vlm_router_brain", "task_director"] },
       ],
-      reason: "the camera rig needs a consumer: select lerobot_recorder, ai_brain_vla, vlm_router_brain or task_director, or launch with robot_control (the MCP endpoint lists the cameras), or select robot_commander=none and launch with xr_commander (the headset shows them)" },
-    // The task director reads the arms from the motion planner and looks
-    // through the rendered rig: without either, each of its tasks fails at
-    // its start.
-    { when: { brain: "task_director" },
-      requires: [{ motion_planner: "motion_planner", camera_rig: "cameras_sim" }],
-      reason: "the task director needs the robot's motion planner and its rendered cameras: select motion_planner=motion_planner and camera_rig=cameras_sim with task_director, or another brain" },
+      reason: "the camera rig needs a consumer: select lerobot_recorder, or launch with robot_control (the MCP endpoint lists the cameras), or select robot_commander=none and launch with xr_commander (the headset shows them)" },
     { when: { recorder: "lerobot_recorder" },
       requires: [{ robot_commander: "web_commander" }, { stack_commander: "xr_commander", robot_commander: "none" }, { robot_control: "robot_control" }],
       reason: "the recorder needs a trigger: select web_commander (its record button), or select robot_commander=none and launch with xr_commander (the headset's record button), or launch with robot_control (recorder.record_episode on the MCP endpoint)" },
@@ -222,14 +203,6 @@
     // come further apart on the wall clock.
     { target: "backbone_inst", when: { simulation: "isaac_sim", camera_rig: "cameras_sim" },
       set_arguments: { follower_state_rate_hz: 15 } },
-    // Waldo renders the robots' cameras beside its physics and delivers
-    // about 75 states a second, the backbone's control loop runs up to 80 ms
-    // late while it plans, and the state stream of one arm can go silent for
-    // up to half a second while the machine is loaded: at 8 a limb goes stale
-    // after 500 ms of silence, the most the backbone takes, not 40, so such
-    // a gap does not fail the move in flight.
-    { target: "backbone_inst", when: { simulation: "waldo" },
-      set_arguments: { follower_state_rate_hz: 8 } },
     // The rendered rig's chest camera serves its geometry, so the workspace
     // answers check what it sees, whatever else the copy selects.
     { target: "backbone_inst", when: { camera_rig: "cameras_sim" },
@@ -257,19 +230,6 @@
         leader_right_arm_pose: "headset_inst/right_arm",
         leader_left_gripper: "headset_inst/left_gripper",
         leader_right_gripper: "headset_inst/right_gripper",
-      },
-    },
-    // Under the Waldo commander it is led the same way, from the
-    // commander's slots by side.
-    {
-      target: "backbone_inst",
-      when: { stack_commander: "waldo_commander", robot_commander: "none" },
-      set_arguments: { upstream_mode: "pose" },
-      set_links: {
-        leader_left_arm_pose: "waldo_commander_inst/left_arm",
-        leader_right_arm_pose: "waldo_commander_inst/right_arm",
-        leader_left_gripper: "waldo_commander_inst/left_gripper",
-        leader_right_gripper: "waldo_commander_inst/right_gripper",
       },
     },
   ],

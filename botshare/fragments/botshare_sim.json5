@@ -7,8 +7,7 @@
 //
 // base_motion's goals drive it, from the robots' MCP endpoint when the
 // launcher runs one. A person drives it by hand on drive_link through the
-// stack's commander, which leads a base with no navigator: the stack's
-// headset, or the Waldo commander from the stick of Waldo's drive panel;
+// stack's headset, which leads a base with no navigator;
 // and base_navigation's goals drive it through its navigator
 // when the navigator axis selects one, the navigator's grid reading the
 // camera and the lidar the robot runs, and its navigations, followed paths
@@ -69,9 +68,9 @@
             smoothing_frequency_hz: 20.0,
             // ros2_controllers 6.9.0's velocity_rolling_window_size default
             // (diff_drive_controller/src/diff_drive_controller_parameter.yaml:
-            // 119-121): 10 wheel states, 0.1 s of the 100 Hz states of Waldo
-            // and MuJoCo (state_rate_hz); the adjustment below keeps the
-            // 0.1 s under Isaac Sim.
+            // 119-121): 10 wheel states, 0.1 s of the 100 Hz states of
+            // MuJoCo (state_rate_hz); the adjustment below keeps the 0.1 s
+            // under Isaac Sim.
             velocity_rolling_window_size: 10,
             // Nav2 1.5.2's regulated pure pursuit default
             // rotate_to_heading_min_angle
@@ -118,8 +117,8 @@
             // its base by this side's link name.
             base: "simulation_inst/bases",
             // No leader drives the base until the navigator axis or the
-            // stack's commander pairs one below.
-            leader_base: { vacant: "no leader drives the base: launch with waldo_commander for the stick of Waldo's drive panel or with xr_commander for the headset, or select navigator=base_navigator for the navigator" },
+            // stack's headset pairs one below.
+            leader_base: { vacant: "no leader drives the base: launch with xr_commander for the headset, or select navigator=base_navigator for the navigator" },
           },
         },
       ],
@@ -219,13 +218,10 @@
   ],
 
   adjustments: [
-    // A base with no navigator is led by the stack's commander: the
-    // backbone pairs into the headset's base slot, or into the Waldo
-    // commander's, which leads it from the stick of Waldo's drive panel.
+    // A base with no navigator is led by the stack's headset: the backbone
+    // pairs into the headset's base slot.
     { target: "backbone_inst", when: { stack_commander: "xr_commander", navigator: "none" },
       set_links: { leader_base: "headset_inst/base" } },
-    { target: "backbone_inst", when: { stack_commander: "waldo_commander", navigator: "none" },
-      set_links: { leader_base: "waldo_commander_inst/base" } },
     // The navigator leads the base: the backbone pairs into the
     // navigator's base slot.
     { target: "backbone_inst", when: { navigator: "base_navigator" },

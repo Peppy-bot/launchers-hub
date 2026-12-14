@@ -1,24 +1,20 @@
 {
   peppy_schema: "launcher/v1",
   description: [
-    "A botshare base in a simulation: Waldo, unless a launch word selects another simulation, and one simulated botshare base named alpha, botshare.ai's OpenAMRobot 2.0 base on two driven wheels. It opens no device, so it launches on a machine with no botshare hardware.",
+    "A botshare base in a simulation: MuJoCo, unless a launch word selects Isaac Sim, and one simulated botshare base named alpha, botshare.ai's OpenAMRobot 2.0 base on two driven wheels. It opens no device, so it launches on a machine with no botshare hardware. Isaac Sim needs an NVIDIA GPU.",
     "The simulation is the stack, and the robot is a copy, alpha, a simulated botshare base that base_motion's goals drive, its ids minted under its name: alpha_init_inst, alpha_backbone_inst. `stack remove` takes a copy off and `stack join` adds one, the simulation running throughout, and `--join OPTION:NAME` names another copy at launch.",
-    "`peppy stack launch botshare_simulation`: Waldo and one botshare base.",
-    "`peppy stack launch botshare_simulation --with mujoco`: the same base in MuJoCo.",
+    "`peppy stack launch botshare_simulation`: MuJoCo and one botshare base.",
     "`peppy stack launch botshare_simulation --with isaac_sim`: the same base in Isaac Sim.",
     "`peppy stack launch botshare_simulation --with robot_control`: the base driven over MCP.",
     "`peppy stack launch botshare_simulation --with robot_control,alpha.cameras_sim`: driven over MCP, its depth camera served.",
     "`peppy stack launch botshare_simulation --with robot_control,alpha.lidar_sim,alpha.room_mapper`: driven over MCP, mapping the rooms it drives in with its lidar, saving the maps by name and localized in the loaded one.",
-    "`peppy stack launch botshare_simulation --with waldo_commander`: alpha driven by hand from the stick of Waldo's drive panel, the arrow keys or a gamepad, once `drive_controls` is listed in the plugins of Waldo's fragment.",
-    "`peppy stack launch botshare_simulation --with robot_control,waldo_commander`: driven over MCP, and by hand from Waldo's stick, which takes alpha's lease while it drives, once `drive_controls` is listed in the plugins of Waldo's fragment.",
-    "`peppy stack launch botshare_simulation --with xr_commander`: alpha driven by hand from the stack's headset, in any simulation.",
+    "`peppy stack launch botshare_simulation --with xr_commander`: alpha driven by hand from the stack's headset, in either simulation.",
     "`peppy stack launch botshare_simulation --with robot_control,alpha.cameras_sim,alpha.base_navigator`: driven over MCP, its navigator driving it around what its depth camera sees.",
     "`peppy stack launch botshare_simulation --with robot_control,alpha.lidar_sim,alpha.room_mapper,alpha.base_navigator`: driven over MCP, its navigator driving it around what its lidar sees, and to poses in the room mapper's loaded map.",
     "`peppy stack join botshare_sim:bravo`: another botshare base beside alpha.",
-    "The robot axis offers the botshare base alone, and every simulation stands as many as the machines can run, each joined copy bringing its own. A copy named with `--join` is composed as a join, as `stack join` is, and a join cannot turn rendering on: the simulation renders when the copy this launcher lists selects its rig, as the fifth command above does, and `--with cameras_sim` on a join is refused on a launch without one.",
+    "The robot axis offers the botshare base alone, and every simulation stands as many as the machines can run, each joined copy bringing its own. A copy named with `--join` is composed as a join, as `stack join` is, and a join cannot turn rendering on: the simulation renders when the copy this launcher lists selects its rig, as the fourth command above does, and `--with cameras_sim` on a join is refused on a launch without one.",
     "`--with robot_control` serves the robots' MCP endpoint, http://127.0.0.1:8900/robot_control/v1/mcp, where every robot is listed and a model drives the base through base_motion, and through base_navigation where its navigator runs, reads its odometry, stops it, sees through its depth camera and, on a base that maps, maps the rooms, saves and loads the maps and localizes the base in them, and the framework's, http://127.0.0.1:8903/framework_controls/v1/mcp, where a client halts the stack and adds no robot.",
-    "`--with waldo_commander` runs the Waldo commander, under Waldo alone, which leads every base that runs no navigator on drive_link from the stick of Waldo's drive panel, the base chosen on the panel; it takes the robot's lease while the stick drives it, so a move over MCP is refused with `leased` meanwhile. Waldo's drive panel, with its stick, shows once `drive_controls` is listed in the plugins of Waldo's fragment, simulation/fragments/waldo.json5. `--with xr_commander` runs the stack's headset, which leads every base that runs no navigator, one at a time, chosen on the headset's page. `--with alpha.base_navigator` gives alpha its navigator, which leads its base for base_navigation's goals. A base has one leader: the stack's commander, the Waldo commander or the headset, or its navigator.",
-    "simulation_mcp stands the base beside the arm robots in one simulation: `peppy stack launch simulation_mcp --join botshare_sim:india`.",
+    "`--with xr_commander` runs the stack's headset, which leads every base that runs no navigator, one at a time, chosen on the headset's page. `--with alpha.base_navigator` gives alpha its navigator, which leads its base for base_navigation's goals. A base has one leader: the stack's headset or its navigator.",
   ],
 
   components: [
@@ -29,7 +25,6 @@
       options: {
         mujoco: "simulation/fragments/mujoco.json5",
         isaac_sim: "simulation/fragments/isaac_sim.json5",
-        waldo: "simulation/fragments/waldo.json5",
       },
     },
     // The robots' MCP endpoint, selected with `--with robot_control`, and
@@ -44,18 +39,14 @@
         },
       },
     },
-    // The stack's commander: the teleoperation headset, selected with
-    // `--with xr_commander`, or under Waldo the Waldo commander, which leads
-    // from the stick of Waldo's drive panel, selected with `--with
-    // waldo_commander`. A base running no navigator pairs into it, and it
-    // drives the base chosen on the headset's page or on Waldo's drive
-    // panel.
+    // The stack's teleoperation headset, selected with `--with
+    // xr_commander`: a base running no navigator pairs into it, and the
+    // headset drives the one chosen on its page.
     {
       name: "stack_commander",
       cardinality: "zero_or_one",
       options: {
         xr_commander: "teleop/fragments/xr_commander.json5",
-        waldo_commander: "teleop/fragments/waldo_commander.json5",
       },
     },
     // The simulated botshare base, an option of the same name in every
@@ -96,12 +87,6 @@
             // The stack's headset shows the base's camera while it leads it.
             { target: "headset_inst", when: { stack_commander: "xr_commander", navigator: "none", camera_rig: "cameras_sim" },
               add_links: { rgbd_cameras: ["base_camera"] } },
-            // The Waldo commander leads a base with no navigator the same
-            // way: the backbone pairs into it (the robot's fragment), and as
-            // the stick takes the robot's lease the commander stops the
-            // base's moves in flight through its robot_stop.
-            { target: "waldo_commander_inst", when: { stack_commander: "waldo_commander", navigator: "none" },
-              add_links: { robot_stop: ["backbone_inst"] } },
           ],
         },
       },
@@ -112,7 +97,7 @@
   // and the robot entry lists the copy the launch starts, set up as its
   // fragment deploys it; `--join OPTION:NAME` names another.
   deployments: [
-    { simulation: "waldo" },
+    { simulation: "mujoco" },
     { robot: "botshare_sim", instances: [{ instance_id: "alpha" }] },
   ],
 
@@ -126,18 +111,7 @@
     { target: "framework_controls_inst",
       set_daemon_scopes: { stack: { vacant: "this launcher offers MCP clients no robot to add: robots join from the command line" } } },
     // The stack's headset reads the simulation's clock like every instance
-    // a robot copy runs does, and Waldo's headset panel shows it: the link
-    // that opens its page in the headset.
+    // a robot copy runs.
     { target: "headset_inst", set_framework: { clock: "simulation" } },
-    { target: "simulation_inst", when: { simulation: "waldo", stack_commander: "xr_commander" },
-      add_links: { headsets: ["headset_inst"] } },
-    // The headset holds the cameras of the robot it drives at their own
-    // rate through Waldo's sensor streams, which render them at 1 Hz while
-    // no client holds them.
-    { target: "headset_inst", when: { simulation: "waldo", stack_commander: "xr_commander" },
-      set_links: { sensor_streams: "simulation_inst" } },
-    // Waldo's drive panel offers the bases the Waldo commander leads.
-    { target: "simulation_inst", when: { simulation: "waldo", stack_commander: "waldo_commander" },
-      set_links: { waldo_commander: "waldo_commander_inst" } },
   ],
 }

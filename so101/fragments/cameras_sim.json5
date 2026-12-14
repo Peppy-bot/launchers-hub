@@ -10,10 +10,9 @@
 //
 // The relay also holds a control slot for the simulation's camera response
 // model (sim_camera_control), which forwards the controls a consumer sets
-// on the camera to the simulation's model of that camera. Waldo implements
-// it, so the relay binds it there; MuJoCo and Isaac Sim have no response
-// model, so the slot is written vacant and every camera control refuses on
-// them.
+// on the camera to the simulation's model of that camera. MuJoCo and Isaac
+// Sim have no response model, so the slot is written vacant and every
+// camera control refuses on them.
 //
 // The relay names in every picture the camera's frame, which the
 // initializer's sensor_mounts gives for the relay's instance id.
@@ -44,11 +43,5 @@
           framework: { clock: "simulation" } },
       ],
     },
-  ],
-
-  adjustments: [
-    // Waldo models the rendered camera's response after the real device,
-    // so the relay forwards its controls to it.
-    { target: "wrist", when: { simulation: "waldo" }, set_links: { control: "simulation_inst" } },
   ],
 }

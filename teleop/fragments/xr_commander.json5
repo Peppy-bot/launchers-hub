@@ -10,9 +10,7 @@
 // navigator is none pairs its leader_base socket (each robot's own fragment
 // declares the pairs).
 // The launcher binds its postures, robot_stop, recorder, cameras, alerts
-// and motor health here under the option that selects the robot. A launcher
-// with Waldo binds the simulation's sensor streams too, through which the
-// headset holds the cameras of the robot it drives at their own rate.
+// and motor health here under the option that selects the robot.
 //
 // The headset holds the robot lease of the robot a person drives: a squeeze
 // takes the lease and stops the moves in flight on the robot, and the
@@ -31,9 +29,8 @@
           // A released trigger rests at half travel, since fully open splays
           // the OpenArm fingers nearly flat.
           arguments: { command_rate_hz: 100, gripper_open_fraction: 0.5 },
-          // Empty until a launcher with Waldo binds it: no other engine
-          // serves sim_sensor_streams, and a physical camera streams at its
-          // own rate all the time.
+          // Empty: neither MuJoCo nor Isaac Sim serves sim_sensor_streams,
+          // and a physical camera streams at its own rate all the time.
           links: { sensor_streams: { vacant: "no simulation of this stack serves sim_sensor_streams" } },
           daemon_scopes: { fleet: { members: ["changes", "lease"] } },
         },

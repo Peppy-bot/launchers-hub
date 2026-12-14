@@ -68,7 +68,7 @@
             // (nav2_amcl/src/amcl_node.cpp:662-664,
             // nav2_bringup/params/nav2_params.yaml:35). As measured for
             // ROBOTCTRL-65 over the pi turns in place of the botshare base in
-            // Waldo, the heading's error during a turn stays within 0.032 rad
+            // simulation, the heading's error during a turn stays within 0.032 rad
             // with true and reaches 0.20 rad with false.
             localization: {
               scan_buffer_size: 3, loop_match_minimum_chain_size: 3, check_min_dist_and_heading_precisely: true,
@@ -76,7 +76,7 @@
             // The standard deviations within which the base is localized, as
             // measured for ROBOTCTRL-65. The matching's: above the 0.046 m to
             // 0.142 m in position and the 0.011 rad in orientation that the
-            // matches of the RPLIDAR S3 keep in Waldo's two-room scene, whose
+            // matches of the RPLIDAR S3 keep in a simulated two-room scene, whose
             // real errors stay under 0.02 m. The search's: the least at which
             // Nav2's AMCL handed over in every room drawn at its alphas, 0.45,
             // with one 0.05 step more.

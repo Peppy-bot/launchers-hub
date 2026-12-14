@@ -4,8 +4,8 @@ Single-arm SO-101 teleop over the `nodes-hub` so101 family, on hardware and
 in a simulation:
 
 ```text
-commander_inst or headset_inst                       ──(joint or pose)+gripper──▶ backbone_inst ──arm+gripper──▶ follower_inst      (so101)
-commander_inst, headset_inst or waldo_commander_inst ──(joint or pose)+gripper──▶ backbone_inst ──arm+gripper──▶ simulation_inst    (so101_sim)
+commander_inst or headset_inst ──(joint or pose)+gripper──▶ backbone_inst ──arm+gripper──▶ follower_inst      (so101)
+commander_inst or headset_inst ──(joint or pose)+gripper──▶ backbone_inst ──arm+gripper──▶ simulation_inst    (so101_sim)
 ```
 
 Each SO-101 is one fragment. [so101](fragments/so101.json5) drives the
@@ -17,8 +17,7 @@ initializer, the backbone and the commander, its ids under the copy's name
 simulation that stands its limbs, and is an option of every simulation
 launcher with arm robots:
 [so101_simulation.json5](../so101_simulation.json5), which lists one as
-`alpha`, [openarm_simulation.json5](../openarm_simulation.json5) and
-[simulation_mcp.json5](../mcp/simulation_mcp.json5).
+`alpha`, and [openarm_simulation.json5](../openarm_simulation.json5).
 
 Both deploy the SO-101 control: the initializer, `robot_initializer` with
 `model: "so101"`, which answers `robot_identity` and `robot_ready`, the
@@ -41,18 +40,16 @@ clock, and there is no follower node: the engine plays the follower role
 toward the backbone. `so101_backbone` does not wait on `robot_ready`.
 
 The stack's headset is shared with OpenArm through the repository-level
-`teleop/` directory, and leads the SO-101 with its right hand, as the
-Waldo commander, `waldo_commander`, does under Waldo from the operator's
-right hand; the
+`teleop/` directory, and leads the SO-101 with its right hand; the
 recorder is the family's,
 [fragments/lerobot_recorder.json5](fragments/lerobot_recorder.json5). "Leader"/"follower"
 name pairing roles here; the SO-101 leader arm is one leader, the headset
-and the Waldo commander others (see nodes-hub/so101/README.md, Terminology). The fragments'
+another (see nodes-hub/so101/README.md, Terminology). The fragments'
 axes:
 
 | Axis | `so101` | `so101_sim` | Provides |
 |---|---|---|---|
-| `robot_commander` (`role: "robot_commander"`) | `so101_leader` (deployed), `none` (actions, and the stack's headset when the stack runs one) | `none` (deployed: actions, and the stack's headset or Waldo commander when the stack runs one), `so101_leader` | none declared; the leader arm deploys `commander_inst` |
+| `robot_commander` (`role: "robot_commander"`) | `so101_leader` (deployed), `none` (actions, and the stack's headset when the stack runs one) | `none` (deployed: actions, and the stack's headset when the stack runs one), `so101_leader` | none declared; the leader arm deploys `commander_inst` |
 | `recorder` (`zero_or_one`) | `lerobot_recorder` | `lerobot_recorder` | `recorder_inst` |
 | `camera_rig` (`zero_or_one`) | `cameras` | `cameras_sim` | `wrist` |
 | `motion_planner` (`zero_or_one`) | `motion_planner` | `motion_planner` | `planner_inst` |
@@ -77,8 +74,7 @@ which a caller runs with the backbone's `execute_joint_path`. SO-101 has no dept
 camera, so its map stays empty and it sees only the objects a caller enters. A plan keeps
 the arm's own links apart too, so plan from the ready posture: home folds the arm onto
 itself, and a plan from there is refused. A `move_arm` goal the arm refuses for its
-orientation plans here, with `tolerance_rad` or `free_axis` naming the slack.
-`simulation_mcp` gives every `so101_sim` copy the planner from its entry. The fragment
+orientation plans here, with `tolerance_rad` or `free_axis` naming the slack. The fragment
 states where each of its values comes from. Its tools are listed under the robot's name on
 the `robot_control` endpoint with the prefix `planner.`.
 
@@ -102,17 +98,16 @@ perception camera.
 ## Simulation
 
 `so101_simulation.json5` is `openarm_simulation.json5` with another robot
-first: the same `simulation` axis, Waldo unless a launch word selects
-another, and `so101_sim` as the first robot option, listed as `alpha`,
+first: the same `simulation` axis, MuJoCo unless a launch word selects
+Isaac Sim, and `so101_sim` as the first robot option, listed as `alpha`,
 which comes up with no commander of its own, so the stack launches on a
 machine with no SO-101 hardware, a CI runner or a development host, and
-actions drive the arm, or the stack's headset or Waldo commander when the
-stack runs one. `openarm_sim` is an option of its `robot` axis too:
+actions drive the arm, or the stack's headset when the
+stack runs it. `openarm_sim` is an option of its `robot` axis too:
 
 ```sh
-peppy stack launch so101_simulation                                         # Waldo and one SO-101
-peppy stack launch so101_simulation --with mujoco                           # the same robot, alone in MuJoCo
-peppy stack launch so101_simulation --with isaac_sim
+peppy stack launch so101_simulation                                         # MuJoCo and one SO-101
+peppy stack launch so101_simulation --with isaac_sim                        # the same robot in Isaac Sim
 peppy stack join so101_sim:charlo                                           # a second SO-101 beside alpha
 peppy stack join openarm_sim:bravo                                          # an OpenArm v2 beside them
 peppy stack remove alpha                                                    # the simulation keeps running
@@ -133,9 +128,9 @@ join words:
 ```sh
 peppy stack launch so101_simulation --with alpha.so101_leader
 peppy stack launch so101_simulation --with xr_commander,alpha.lerobot_recorder,alpha.cameras_sim
-peppy stack launch so101_simulation --with waldo_commander
 peppy stack launch so101_simulation --with robot_control,alpha.cameras_sim
-peppy stack resolve so101_simulation --with mujoco --join so101_sim:charlo   # inspect the flattened stack
+peppy stack launch so101_simulation --with workflow_control
+peppy stack resolve so101_simulation --with isaac_sim --join so101_sim:charlo   # inspect the flattened stack
 ```
 
 - `so101_leader` is a real leader arm driving the simulated follower:
@@ -145,46 +140,31 @@ peppy stack resolve so101_simulation --with mujoco --join so101_sim:charlo   # i
 - `xr_commander`, a word of the stack, runs the stack's headset, which
   leads `alpha` with its right hand while `alpha` runs no commander of its
   own, with the recorder and the rendered camera as on hardware.
-- `waldo_commander`, a word of the stack, runs the Waldo commander in the
-  headset's place, under Waldo alone: Waldo's "Start camera" panel tracks
-  the operator's hands on the webcam, and the commander leads `alpha`'s arm
-  and gripper from the right hand while `alpha` runs no commander of its
-  own.
 - `cameras_sim` ([fragments/cameras_sim.json5](fragments/cameras_sim.json5))
   is the rendered `wrist` camera in place of the real one: one
   `sim_rgb_camera` relay paired into `simulation_inst/rgb_cameras`, under
   the same instance id, so a simulated session records the image key a real
-  one does. Waldo models the camera's response after the Innomaker
-  U20CAM-1080P's, so its controls work there and refuse under MuJoCo and
-  Isaac Sim.
-- `robot_control`, a word of the stack, serves the stack's `robot_control` endpoint, `http://127.0.0.1:8900/robot_control/v1/mcp`, the one every robot of the stack is driven through by name, where the launcher lists the robot with its moves under any commander, as above, and, with `cameras_sim`, its `wrist` relay, and the framework's endpoint, `http://127.0.0.1:8903/framework_controls/v1/mcp`, where a client halts the stack. `simulation_mcp` deploys the endpoints. Over MCP a model drives the SO-101's `arm` and `gripper`, sees through its camera and, on `simulation_mcp`, moves the robot's base through the `simulation` endpoint.
+  one does. MuJoCo and Isaac Sim model no camera response, so the camera's
+  controls refuse.
+- `robot_control`, a word of the stack, serves the stack's `robot_control` endpoint, `http://127.0.0.1:8900/robot_control/v1/mcp`, the one every robot of the stack is driven through by name, where the launcher lists the robot with its moves under any commander, as above, and, with `cameras_sim`, its `wrist` relay, and the framework's endpoint, `http://127.0.0.1:8903/framework_controls/v1/mcp`, where a client halts the stack. Over MCP a model drives the SO-101's `arm` and `gripper` and sees through its camera.
+- `workflow_control`, a word of the stack, runs the workflow director and the workflows' endpoint, `http://127.0.0.1:8904/workflow_controls/v1/mcp`, where a client checks workflows and runs them on the robots. A workflow reads the arm and the gripper of a robot through `limb_state` and moves them through `limb_motion`, the contracts that the director allows.
 - The launcher names the dataset per engine, a robot type and a storage root:
-  `so101_mujoco`, `so101_isaac` and `so101_waldo`, in
-  `/tmp/lerobot_so101_mujoco`, `/tmp/lerobot_so101_isaac` and
-  `/tmp/lerobot_so101_waldo`.
+  `so101_mujoco` and `so101_isaac`, in
+  `/tmp/lerobot_so101_mujoco` and `/tmp/lerobot_so101_isaac`.
 
 The limits:
 
 - Every simulation stands any number of robots at once, each clear of the
-  others. Waldo and Isaac Sim place and move them through the scene
+  others. Isaac Sim places and moves them through the scene
   contract.
 - A copy named with `--join` is composed as a join, as `stack join` is,
-  and a join cannot turn rendering on, so an SO-101 joined to a plain
-  `openarm_simulation` or `so101_simulation` has no `wrist` camera, and
-  `--with cameras_sim` on that join is refused. Under `simulation_mcp` a
-  joined SO-101 has its `wrist` camera, because the launcher turns
-  rendering on itself, and the rig and `robot_commander` `none` are the
-  entry's, for every copy of the option:
+  and a join cannot turn rendering on, so an SO-101 joined to a launch of
+  `openarm_simulation` or `so101_simulation` whose listed copy selects no
+  rig has no `wrist` camera, and `--with cameras_sim` on that join is
+  refused.
 
-  ```sh
-  peppy stack launch simulation_mcp --join so101_sim:charlie   # an SO-101 over MCP, with its wrist camera
-  peppy stack join so101_sim:delta                             # another, listed on the same URL when the join returns
-  ```
-
-CI launches the simulated SO-101 where it opens no device: the plain join
-onto the bare simulation under Waldo and MuJoCo, and the copy named at
-launch on `simulation_mcp`, with the entry's `cameras_sim` and the stack's
-headset. The `so101_leader` selection and Isaac Sim are validated and
+CI launches the simulated SO-101 where it opens no device, under MuJoCo.
+The `so101_leader` selection and Isaac Sim are validated and
 skipped, as the [skip file](../.github/unlaunchable-nodes.json5) says.
 
 ## Host prerequisites

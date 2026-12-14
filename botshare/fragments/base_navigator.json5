@@ -48,8 +48,8 @@
               // resolution and z_resolution of the voxel layer Nav2 ships.
               voxel_size_m: 0.05,
               // Deeper than max_step_down_m below a scene's ground, which
-              // stands 0.25 m below its floor in Waldo's site example
-              // (waldo/README.md, a scene's site), in whole voxels.
+              // stands 0.25 m below its floor in a simulated site, in whole
+              // voxels.
               min_z_m: -0.4,
             },
             // One voxel: the floor's own voxels hold no obstacle.

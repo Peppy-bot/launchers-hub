@@ -1,13 +1,10 @@
 // Runtime scene and object control: a browser panel driving the
 // scene_manipulation contract of the simulation that declares this option
 // and reading the object_state of that same simulation. The page shows a
-// lighting panel, a daylight panel and a materials panel only when those
-// slots are bound, and a camera panel while the simulation renders at least
-// one camera: the slots stand vacant under a simulation implementing none of
-// scene_lighting, scene_daylight, scene_materials and sim_camera_control,
-// and bind to the simulation that implements them, which the adjustment
-// below names. The camera panel lists
-// every camera the simulation renders, of every robot standing in it.
+// lighting panel, a daylight panel, a materials panel and a camera panel
+// only when those slots are bound: they stand vacant under Isaac Sim, which
+// implements none of scene_lighting, scene_daylight, scene_materials and
+// sim_camera_control.
 {
   peppy_schema: "launcher_fragment/v1",
 
@@ -27,16 +24,5 @@
           framework: { clock: "simulation" } },
       ],
     },
-  ],
-
-  adjustments: [
-    // Waldo serves scene_lighting, scene_daylight, scene_materials and
-    // sim_camera_control on the same instance as its scene, so all four
-    // panels bind to it.
-    { target: "scene_commander_inst", when: { simulation: "waldo" },
-      set_links: {
-        lighting: "simulation_inst", daylight: "simulation_inst", materials: "simulation_inst",
-        cameras: "simulation_inst",
-      } },
   ],
 }

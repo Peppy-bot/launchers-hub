@@ -1,7 +1,7 @@
 // A physical OpenArm: its four CAN drivers, the backbone that governs them,
 // the server of its tree of frames, and the robot's own axes: its model, the
-// commander that leads it, the recorder that films it, its camera rig, its
-// brain and its motion planner.
+// commander that leads it, the recorder that films it, its camera rig and
+// its motion planner.
 // The `model` axis carries the initializer, which names the model to every
 // other node of the robot: the drivers with component_ready's set_model, the
 // backbone, the commander and the motion planner over robot_identity. A v1's
@@ -70,7 +70,7 @@
             start_tolerance_rad: 0.05,
             collision_governor_enabled: true,
             max_stream_ee_velocity_m_s: 0.25,
-            // Two limb_states periods: the worst wait measured in Waldo, plus one dropped sample.
+            // Two limb_states periods: the worst wait measured in simulation, plus one dropped sample.
             lookup_timeout_s: 0.1,
             // Below the 2 s that each caller of the stop waits, robot.stop's
             // deadline_ms on the robots' MCP endpoint (mcp-hub
@@ -197,10 +197,6 @@
       options: { cameras: "cameras.json5" },
     },
     {
-      name: "brain", cardinality: "zero_or_one", provides: ["brain_inst"],
-      options: { ai_brain_vla: "ai_brain_vla.json5", vlm_router_brain: "vlm_router_brain.json5" },
-    },
-    {
       name: "motion_planner", cardinality: "zero_or_one", provides: ["planner_inst"],
       options: { motion_planner: "motion_planner.json5" },
     },
@@ -213,18 +209,16 @@
       requires: [{ model: "openarm_v2" }],
       reason: "the camera rig is offered on a v2 alone, whose model places the cameras; select openarm_v2, or leave out cameras" },
     // The camera streams need a consumer: the recorder films them, the
-    // stack's headset shows them in its panels, the robots' MCP endpoint
-    // publishes them as resources and tools, and a brain looks through the
-    // chest camera the launcher binds to it. The rig must feed at least one
+    // stack's headset shows them in its panels, and the robots' MCP endpoint
+    // publishes them as resources and tools. The rig must feed at least one
     // of them.
     { when: { camera_rig: "cameras" },
       requires: [
         { recorder: "lerobot_recorder" },
         { robot_control: "robot_control" },
         { stack_commander: "xr_commander", robot_commander: "none" },
-        { brain: ["ai_brain_vla", "vlm_router_brain"] },
       ],
-      reason: "the camera rig needs a consumer: select lerobot_recorder, ai_brain_vla or vlm_router_brain, or launch with robot_control (the MCP endpoint lists the cameras), or select robot_commander=none and launch with xr_commander (the headset shows them)" },
+      reason: "the camera rig needs a consumer: select lerobot_recorder, or launch with robot_control (the MCP endpoint lists the cameras), or select robot_commander=none and launch with xr_commander (the headset shows them)" },
     // An episode needs a trigger: the record button of the web panel or the
     // headset, or the recorder.record_episode tool of the stack's MCP
     // endpoint. The KER leader carries none.

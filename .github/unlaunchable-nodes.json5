@@ -63,4 +63,8 @@
     node: "ai_brain_vla",
     reason: "a node of the private hub whose image holds its source; the CI of private-nodes-hub builds it, and no runner of this public repository does",
   },
+  {
+    node: "task_director",
+    reason: "a node of the private hub whose image holds its source; the CI of private-nodes-hub builds it, and no runner of this public repository does",
+  },
 ]

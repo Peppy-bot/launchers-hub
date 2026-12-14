@@ -78,8 +78,9 @@ name: Tests
 # container image, and runs it, returning only once every node has ended its
 # setup. The job launches with `--no-prebuild`: without it, a launch of
 # `simulation_mcp` also builds the nodes of each robot its framework
-# endpoint's scope offers, the router brain of its OpenArm among them, a
-# node of the private hub that no runner of this public repository builds.
+# endpoint's scope offers, the router brain and the task director of its
+# OpenArm among them, nodes of the private hub that no runner of this public
+# repository builds.
 # So a launch here builds the nodes it starts, and a planned join builds the
 # nodes of its copy. Before any launch, the job runs
 # each refused launch of the plan without the launch variables it needs: it
@@ -392,14 +393,15 @@ jobs:
       # registry the daemon started below refreshes into those caches before
       # the plan step resolves.
       #
-      # The link rules the resolve holds each flat plan to are checked
-      # against the manifest of every node the plan deploys, read out of this
+      # The link rules the resolve holds each flat plan to are checked against
+      # the manifest of every node the plan deploys, read out of this
       # machine's caches. The waldo simulation node, the applier of worlds
-      # sim_harness and the brains of an OpenArm, ai_brain_vla and
-      # vlm_router_brain, live in Peppy-bot/private-nodes-hub, which only an
-      # authenticated reader can clone, so the action gets a repository
-      # deploy key: a read-only one, scoped to that repository alone, held as
-      # the PRIVATE_NODES_HUB_DEPLOY_KEY secret. The action checks github.com's
+      # sim_harness, the brains of an OpenArm, ai_brain_vla and
+      # vlm_router_brain, and its task director live in
+      # Peppy-bot/private-nodes-hub, which only an authenticated reader can
+      # clone, so the action gets a repository deploy key: a read-only one,
+      # scoped to that repository alone, held as the
+      # PRIVATE_NODES_HUB_DEPLOY_KEY secret. The action checks github.com's
       # host key, loads the key into an ssh-agent of this job's own, which
       # dies with the runner, exports the agent's socket for the daemon to
       # inherit, and registers the private hub. A fork's pull request runs
@@ -665,18 +667,18 @@ jobs:
       # resolves the launcher under test, and every sibling hub pinned by
       # commit.
       #
-      # The waldo simulation node, sim_harness and the brains of an OpenArm
-      # live in Peppy-bot/private-nodes-hub, which only an authenticated
-      # reader can clone, so the action gets a
-      # repository deploy key: a read-only one, scoped to that repository
-      # alone, held as the PRIVATE_NODES_HUB_DEPLOY_KEY secret. The action
-      # checks github.com's host key, loads the key into an ssh-agent of this
-      # job's own, which dies with the runner, exports the agent's socket for
-      # the daemon to inherit, and registers the private hub. A fork's pull
-      # request runs without this repository's secrets, so the key arrives
-      # empty and the private hub stays unregistered: launchers that deploy
-      # nothing from it keep passing from a fork, and the discover job leaves
-      # the combinations that deploy from it out of the plan.
+      # The waldo simulation node, sim_harness, the brains of an OpenArm and
+      # its task director live in Peppy-bot/private-nodes-hub, which only an
+      # authenticated reader can clone, so the action gets a repository deploy
+      # key: a read-only one, scoped to that repository alone, held as the
+      # PRIVATE_NODES_HUB_DEPLOY_KEY secret. The action checks github.com's
+      # host key, loads the key into an ssh-agent of this job's own, which
+      # dies with the runner, exports the agent's socket for the daemon to
+      # inherit, and registers the private hub. A fork's pull request runs
+      # without this repository's secrets, so the key arrives empty and the
+      # private hub stays unregistered: launchers that deploy nothing from it
+      # keep passing from a fork, and the discover job leaves the combinations
+      # that deploy from it out of the plan.
       - name: Install peppy and register the hub repositories
         uses: Peppy-bot/peppy/.github/actions/hub-ci-peppy@dev
         with:
@@ -824,13 +826,14 @@ jobs:
       # discover job uploaded: its labels and launch words are data that the
       # planner reads, never source that the shell parses.
       #
-      # No launch here builds or starts a brain of an OpenArm. Both brains
-      # are nodes of the private hub, whose image holds their source, and
-      # this repository is public: the skip file keeps each combination that
-      # deploys one out of the plan (.github/unlaunchable-nodes.json5), and
-      # the planner launches with --no-prebuild, so no launch builds one for
-      # a later join. The discover job still resolves each of those
-      # combinations and holds it to the link rules and the daemon scopes.
+      # No launch here builds or starts a brain of an OpenArm or its task
+      # director. They are nodes of the private hub, whose image holds their
+      # source, and this repository is public: the skip file keeps each
+      # combination that deploys one out of the plan
+      # (.github/unlaunchable-nodes.json5), and the planner launches with
+      # --no-prebuild, so no launch builds one for a later join. The discover
+      # job still resolves each of those combinations and holds it to the link
+      # rules and the daemon scopes.
       #
       # A launch of simulation_mcp needs launch variables all the same,
       # because a join through its framework endpoint can start the router
@@ -978,17 +981,17 @@ jobs:
         if: failure()
         run: tail -n 300 "$RUNNER_TEMP/peppy-serve.log" || true
 
-  # What a reader with the public hubs alone launches of an OpenArm, and
-  # what such a reader is refused. The brains of an OpenArm, ai_brain_vla and
-  # vlm_router_brain, are nodes of the private hub, as waldo and sim_harness
-  # are. The daemon of this job gets no deploy key, so its registry holds the
-  # public hubs alone, on every run. The script holds each launch that the
-  # Readme gives to such a reader (an OpenArm with no brain, in MuJoCo and on
-  # hardware) to a resolve that reads the manifest of every node it deploys,
-  # so that none of them comes from the private hub. It holds a launch that
-  # selects a brain to a rejection before any build that names the node and
-  # what to do about it. The job builds and starts no node: the launch job
-  # builds the nodes of those launches.
+  # What a reader with the public hubs alone launches of an OpenArm, and what
+  # such a reader is refused. The brains of an OpenArm, ai_brain_vla and
+  # vlm_router_brain, and its task director are nodes of the private hub, as
+  # waldo and sim_harness are. The daemon of this job gets no deploy key, so
+  # its registry holds the public hubs alone, on every run. The script holds
+  # each launch that the Readme gives to such a reader (an OpenArm with no
+  # brain, in MuJoCo and on hardware) to a resolve that reads the manifest of
+  # every node it deploys, so that none of them comes from the private hub. It
+  # holds a launch that selects a brain to a rejection before any build that
+  # names the node and what to do about it. The job builds and starts no node:
+  # the launch job builds the nodes of those launches.
   public-hubs:
     name: Launch an OpenArm with the public hubs alone
     needs: [scope, wait-for-peppy]

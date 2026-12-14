@@ -205,8 +205,9 @@ the router brain and, beside it, the
 [task director](../openarm/fragments/task_director.json5): it runs a task
 given in words on the robot, through the brain's skills and the robot's own
 contracts, and is listed under the robot as `task_director`, which a
-workflow step calls through the workflow director. `--with
-vlm_router_brain` on a join keeps the router brain alone.
+workflow step calls through the workflow director. The director's node is
+in the private node repository too. `--with vlm_router_brain` on a join
+keeps the router brain alone.
 
 The director calls its models with `ANTHROPIC_API_KEY`, or through the
 OpenAI-compatible API below, and never with `GEMINI_API_KEY`. The launcher
@@ -448,8 +449,8 @@ lists and places every robot whatever its commander and its model:
 workflows' endpoints under MuJoCo, where `stack.join` adds a robot as it
 does under Waldo; `--with mujoco` on its own is refused, since the world's
 endpoint needs Waldo. That launch deploys no Waldo and no applier of worlds,
-and it still builds the router brain of its OpenArms, so it needs the
-private node repository as the bare launch does. Every simulation stands any number of robots at once. The
+and it still builds the router brain and the task director of its
+OpenArms, so it needs the private node repository as the bare launch does. Every simulation stands any number of robots at once. The
 framework's endpoint adds a robot only while the stack holds fewer than
 four robots of its options, counting the ones named at launch and joined
 from the command line; the limit holds for that endpoint alone.

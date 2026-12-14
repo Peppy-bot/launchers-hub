@@ -1,8 +1,9 @@
 // The task director: the node that serves task_director, a task given in
 // words that it runs on this robot in a closed loop, through the robot's
 // own contracts, checking the result from fresh observations. The node is
-// in the private node collection (private-nodes-hub): a launch that
-// selects it needs that repository, and one that does not, none of it.
+// one of private-nodes-hub, the private node repository, as the router
+// brain is: a launch or a join that selects this option is rejected, naming
+// both nodes, where that repository is not registered.
 // It reaches the robot only through the links below: the backbone's moves,
 // limbs, postures, stop, workspace and collision readout, the initializer's
 // identity, guide and sensor mounts, the robot's tree of frames, and the

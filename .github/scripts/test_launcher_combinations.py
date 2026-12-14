@@ -3634,13 +3634,14 @@ class ResolveTests(unittest.TestCase):
         self.assertIn("run `peppy repo refresh` before planning", str(failure.exception))
 
     def test_a_brain_of_the_private_hub_is_resolved_and_not_launched(self):
-        """The image of a brain holds its source, and the log of the launch
-        job and the disk its launches build on are open to a reader of this
-        public repository: the skip file keeps each brain out of the plan."""
+        """The image of a brain, and of the task director, holds its source,
+        and the log of the launch job and the disk its launches build on are
+        open to a reader of this public repository: the skip file keeps each
+        of them out of the plan."""
         skips = combinations.read_node_reasons(ROOT / ".github/unlaunchable-nodes.json5")
         candidate = combinations.Candidate(
             "openarm_simulation", "openarm_simulation.json5", "simulation=mujoco", "", "", local=False)
-        for brain in ("ai_brain_vla", "vlm_router_brain"):
+        for brain in ("ai_brain_vla", "vlm_router_brain", "task_director"):
             with self.subTest(brain=brain):
                 answer = resolved_plan("sim_mujoco:v1", f"{brain}:v1")
                 resolution = combinations.resolution_of(candidate, answer, skips)

@@ -119,8 +119,8 @@ its scene from the models standing in it.
 
 These are separate sessions. **Launch replaces the current stack.** Complete
 the [hardware and commander setup](openarm/README.md) before launching. Waldo,
-the applier of worlds of `world_control` and both brains of an OpenArm are
-nodes of the private node repository
+the applier of worlds of `world_control`, both brains of an OpenArm and its
+task director are nodes of the private node repository
 ([Options that need the private node repository](#options-that-need-the-private-node-repository));
 MuJoCo and Isaac Sim are in nodes-hub. Every OpenArm of `simulation_mcp` has the router brain, which
 calls its models through an OpenAI-compatible API, with
@@ -160,7 +160,7 @@ discovery and host setup.
 | `robot_commander` | an SO-101 | `so101_leader` (deployed by `so101`) and `none` (deployed by `so101_sim`), no commander of its own: the stack's commander, the headset or the Waldo commander, leads the arm with its right hand when the stack runs one, and actions alone drive it otherwise. The axis declares `role: "robot_commander"`, as on an OpenArm |
 | `recorder` | the robot | `lerobot_recorder`; needs a trigger: the record button of the browser panel or of the stack's headset leading the robot, or `recorder.record_episode` on the `robot_control` endpoint, where the recorder is listed whenever the stack serves it; an SO-101 has the headset's button and the endpoint |
 | `camera_rig` | the robot | `cameras` on a physical robot, `cameras_sim` on a simulated one, an OpenArm's on a v2 alone, whose model places the cameras; either gives a v2's backbone the chest camera's geometry for its workspace answers; requires a consumer: a recorder, the `robot_control` endpoint, which lists the cameras, the stack's headset leading the robot, on a v2 the brain, which looks through the chest camera, or on a botshare base its navigator, which reads the camera into its grid |
-| `brain` | an OpenArm | `ai_brain_vla`, whose models run on the GPU of its machine, and `vlm_router_brain`, whose models are hosted vision-language models, both nodes of the private node repository, and on a simulated OpenArm `task_director`, the router brain with the task director beside it; the tools of either are listed under the robot's name on the `robot_control` endpoint, and either runs on the copy's machine, or on the machine its word names (`ai_brain_vla@cn-gpu-box`). `simulation_mcp.json5` gives every `openarm_sim` copy `task_director` from its entry, the router brain with one of two sets from the shell that launches, `OPENAI_COMPATIBLE_API_BASE` and `OPENAI_COMPATIBLE_API_KEY`, or `GEMINI_API_KEY`, and the director `ANTHROPIC_API_KEY` before them, so both run on the coordinator. `physical.json5` gives the `vlm_router_brain` of an `openarm` copy the same models and the same two sets, from the shell that joins the robot or the shell that launched, so that brain runs on the coordinator too |
+| `brain` | an OpenArm | `ai_brain_vla`, whose models run on the GPU of its machine, and `vlm_router_brain`, whose models are hosted vision-language models, and on a simulated OpenArm `task_director`, the router brain with the task director beside it, all nodes of the private node repository; the tools of either are listed under the robot's name on the `robot_control` endpoint, and either runs on the copy's machine, or on the machine its word names (`ai_brain_vla@cn-gpu-box`). `simulation_mcp.json5` gives every `openarm_sim` copy `task_director` from its entry, the router brain with one of two sets from the shell that launches, `OPENAI_COMPATIBLE_API_BASE` and `OPENAI_COMPATIBLE_API_KEY`, or `GEMINI_API_KEY`, and the director `ANTHROPIC_API_KEY` before them, so both run on the coordinator. `physical.json5` gives the `vlm_router_brain` of an `openarm` copy the same models and the same two sets, from the shell that joins the robot or the shell that launched, so that brain runs on the coordinator too |
 | `navigator` | a botshare base | `base_navigator`: the base's navigator, `navigator_inst`, which drives the base to a pose, or through poses in their order, around what its rendered camera and its swept lidar see, follows a path a caller gives, turns the base in place and drives it straight, on `base_navigation`'s goals, and plans the path of a navigation with nothing moved; it runs a navigation, a follow_path and a compute_path in map on the room mapper's loaded map and its zones, and leads the base on `drive_link`, the backbone pairing into it; it requires `cameras_sim` or `lidar_sim`, whose sensors its grid reads, and its tools are listed under the robot's name on the `robot_control` endpoint. `none` (deployed) runs none |
 | `lidar_rig` | a botshare base | `lidar_sim`: the base's swept RPLIDAR S3, the relay `lidar` that streams its scans on `lidar_2d`; it requires a consumer: the room mapper, which maps from its scans, or the navigator, whose grid reads them. `none` sweeps none, as a swept lidar costs the simulation its rays: `botshare_simulation.json5` deploys `none`, and `simulation_mcp.json5` gives its base `lidar_sim` |
 | `mapper` | a botshare base | `room_mapper`: the base's room mapper, `mapper_inst`, which maps the rooms the base drives in from the lidar's scans, saves the maps by name with the keepout and speed zones of each and keeps the base localized in the loaded one; it requires `lidar_sim` and the `robot_control` endpoint, which lists its tools under the robot's name. `none` runs none: `botshare_simulation.json5` deploys `none`, and `simulation_mcp.json5` gives its base `room_mapper` |
@@ -179,7 +179,7 @@ peppy stack resolve simulation_mcp --join so101_sim:delta
 
 ### Options that need the private node repository
 
-Four options deploy a node of `private-nodes-hub`, the private node
+Five options deploy a node of `private-nodes-hub`, the private node
 repository of Peppy. Peppy registers the public repositories by itself, and
 reads the private one only where someone registered it.
 
@@ -189,6 +189,7 @@ reads the private one only where someone registered it.
 | `world_control` | `world_control` of `simulation_mcp.json5` | `sim_harness` |
 | `vlm_router_brain` | `brain` of an OpenArm | `vlm_router_brain` |
 | `ai_brain_vla` | `brain` of an OpenArm | `ai_brain_vla` |
+| `task_director` | `brain` of a simulated OpenArm | `vlm_router_brain` and `task_director` |
 
 With access to the repository, register it once, then refresh:
 
@@ -223,10 +224,11 @@ peppy stack launch physical                                                     
 peppy stack join openarm:alpha --with openarm_v2
 ```
 
-`simulation_mcp.json5` gives every OpenArm the router brain from its entry,
-and its launch builds that brain. So with the public repositories alone its
-launch is rejected, naming `vlm_router_brain:v1`, under MuJoCo and without
-the world's endpoint too (`--with mujoco,world_control=none`).
+`simulation_mcp.json5` gives every OpenArm the router brain and the task
+director from its entry, and its launch builds both. So with the public
+repositories alone its launch is rejected, naming `vlm_router_brain:v1` and
+`task_director:v1`, under MuJoCo and without the world's endpoint too
+(`--with mujoco,world_control=none`).
 `--no-prebuild` launches it without that build: an SO-101 then joins, and
 the join of an OpenArm is rejected as above.
 
@@ -477,11 +479,12 @@ stack resolve` previewed for them, every one of them running, so a plain
 join that comes up under the fragment's default commander, where the
 launcher's entry gives it another, fails the launch. The [skip
 file](.github/unlaunchable-nodes.json5) lists the hardware the runner lacks,
-and both brains of an OpenArm: they are nodes of the private node repository
-whose image holds their source, so this public repository's CI resolves each
-combination that selects one, holds it to the link rules and the daemon
-scopes, and neither builds nor starts it. The launch job launches with
-`--no-prebuild`, so no launch builds a brain for a later join either. The job
+and the two brains of an OpenArm and its task director: they are nodes of the
+private node repository whose image holds their source, so this public
+repository's CI resolves each combination that selects one, holds it to the
+link rules and the daemon scopes, and neither builds nor starts it. The
+launch job launches with `--no-prebuild`, so no launch builds one for a later
+join either. The job
 `public-hubs` holds the launches of an OpenArm that need the public
 repositories alone to a daemon with no private repository, and a launch that
 selects a brain there to its rejection.

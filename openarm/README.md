@@ -223,9 +223,9 @@ calls it through `workflow_director`. It calls its models with
 complete, also when the launch kept `ANTHROPIC_API_KEY`: a join from a
 shell with `GEMINI_API_KEY` alone starts it with no model, unless that shell
 exports `ANTHROPIC_API_KEY` (or the API's pair) too. The
-node `task_director` is in the private node repository, as Waldo is: a
-launch that selects it needs access to that repository, and every other
-selection needs none of it.
+node `task_director` is in the private node repository, as the router brain
+beside it is: a copy selects `task_director` only where that repository is
+registered.
 `simulation_mcp` names the `any_of` `ANTHROPIC_API_KEY`, the API's two
 variables, `GEMINI_API_KEY` for it, so a launch with the brain's set alone is
 clean; `openarm_simulation` and `so101_simulation` give it the environment of
@@ -550,7 +550,7 @@ requirements and the full option table.
 ## Troubleshooting
 
 **`deployment <id>: Dependencies missing from nodes cache (...): <name>:<tag>`**
-The repo providing that node isn't registered with the daemon. Run `peppy repo add /path/to/<repo>` and `peppy repo refresh`, then launch again. For `vlm_router_brain:v1`, `ai_brain_vla:v1`, `waldo:v1` and `sim_harness:v1`, that repo is the private node repository: register it where you have access to it, or launch without the option that deploys the node ([Options that need the private node repository](../Readme.md#options-that-need-the-private-node-repository)).
+The repo providing that node isn't registered with the daemon. Run `peppy repo add /path/to/<repo>` and `peppy repo refresh`, then launch again. For `vlm_router_brain:v1`, `ai_brain_vla:v1`, `task_director:v1`, `waldo:v1` and `sim_harness:v1`, that repo is the private node repository: register it where you have access to it, or launch without the option that deploys the node ([Options that need the private node repository](../Readme.md#options-that-need-the-private-node-repository)).
 
 **The launch stalls on the simulation's build**
 The first build pulls the sim base image and can outlive the daemon's idle timeout. Build it once beforehand with a longer timeout, then launch:

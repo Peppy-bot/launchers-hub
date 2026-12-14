@@ -24,17 +24,22 @@
             // start_tolerance_rad, so every start the backbone runs a path
             // from can be planned from.
             start_tolerance_rad: 0.05,
-            // Depth camera settings. They do nothing on SO-101, which has no
-            // depth camera; the node needs a value for each. padding_scale,
-            // max_range_m and max_update_rate_hz are OpenArm's.
-            padding_scale: 1.0,
-            // Does nothing on SO-101, which has no depth camera; the node needs a
-            // value. On a robot with one, the planner erases the depth points
-            // within this distance of the robot's own body, so the camera's view
-            // of the arm is not mapped as an obstacle. It is at most
-            // min_clearance_m, so the erased band never hides an obstacle a plan
-            // keeps clear of.
+            // Depth camera settings, from here to max_update_rate_hz. They do
+            // nothing on SO-101, which has no depth camera; the node needs a
+            // value for each. max_range_m and max_update_rate_hz are OpenArm's.
+            // padding_scale is MoveIt's depth image updater default (moveit2
+            // 2.15.2 depth_image_octomap_updater.cpp:71).
+            padding_scale: 0.0,
+            // On a robot with one, the planner moves each vertex of the robot's
+            // meshes out along its normal by it before it draws the robot into
+            // the camera's image. It is at most min_clearance_m, so the padded
+            // robot never covers an obstacle a plan keeps clear of.
             padding_offset_m: 0.0,
+            // On a robot with one, a depth point up to this distance behind the
+            // robot drawn into the camera's image is the robot seen, and cut
+            // out. MoveIt's depth image updater default (moveit2 2.15.2
+            // depth_image_octomap_updater.cpp:70).
+            shadow_threshold_m: 0.04,
             max_range_m: 1.36,
             max_update_rate_hz: 5.0,
             // The edge of the map's voxels. The map's bounds below are whole

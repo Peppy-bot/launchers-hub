@@ -58,9 +58,12 @@
       // eye_resolution / downscale (640x360 here); min_depth_m sets the
       // disparity search range, so a lower floor costs matcher time and leaves
       // that many columns at the image's left edge without depth: 0.2 searches
-      // 112 px (the left 112 of 640 columns read none) and reaches the OpenArm
-      // v2's forearm, which comes within 280 mm. Needs outbound network access
-      // at startup for the per-serial factory calibration fetch.
+      // 112 px (the left 112 of 640 columns read none). A surface nearer than
+      // the floor reads no depth. The OpenArm v2's arms reach nearer, the
+      // forearm to 0.132 m where the router brain drops an item and the hand to
+      // 0.024 m, and the motion planner cuts out a part of the robot nearer
+      // than the floor. Needs outbound network access at startup for the
+      // per-serial factory calibration fetch.
       source: { name: "zed_camera", tag: "v1" },
       instances: [
         {

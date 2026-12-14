@@ -231,6 +231,15 @@ def planned_whole(launchers, answers=None, scope=EVERYTHING, base_launchers=None
 SERVER = "robot_control_inst"
 # The brains an OpenArm's brain axis offers, in the order its rules list them.
 BRAINS = ["ai_brain_vla", "vlm_router_brain"]
+#: The options of each OpenArm's brain axis that deploy the router brain: the
+#: router brain alone, and on the simulated OpenArm the router brain with the
+#: task director beside it, which the physical OpenArm does not offer.
+ROUTER_BRAINS = {"openarm": "vlm_router_brain", "openarm_sim": ["vlm_router_brain", "task_director"]}
+#: Every option of each OpenArm's brain axis, in the order its rules list them.
+ALL_BRAINS = {"openarm": BRAINS, "openarm_sim": [*BRAINS, "task_director"]}
+#: The task director, which the simulated OpenArm's task_director option
+#: deploys beside the router brain.
+TASK_DIRECTOR = "task_director_inst"
 
 #: The launchers running robots as copies, and the robot options of each.
 ROBOT_LAUNCHERS = {
@@ -284,17 +293,23 @@ WORKFLOW_ENDPOINT = "workflow_controls_inst"
 #: The launchers whose director and its endpoint read the simulation's clock.
 DIRECTOR_ON_THE_SIMULATION_CLOCK = ["mcp/simulation_mcp.json5", "so101_simulation.json5"]
 DIRECTOR_CLOCK = {"target": [DIRECTOR, WORKFLOW_ENDPOINT], "set_framework": {"clock": "simulation"}}
-#: The contracts of the director of the workflow fragment: the skills of the
-#: brain of a robot, its perception and its manipulation.
+#: The skills of the brain of a robot, its perception and its manipulation.
 SKILL_CONTRACTS = ["item_perception:v1", "item_manipulation:v1"]
+#: The contracts of the director of the workflow fragment: the skills, and the
+#: task of a robot's task director.
+WORKFLOW_CONTRACTS = [*SKILL_CONTRACTS, "task_director:v1"]
 #: The contracts of the director of so101_simulation and of physical:
 #: limb_state and limb_motion, which read and move the arm and the gripper
 #: of a robot with no brain, and the skills.
 SKILL_AND_LIMB_CONTRACTS = ["limb_state:v1", "limb_motion:v1", *SKILL_CONTRACTS]
-#: What so101_simulation and physical write for the contracts of their
-#: director.
+#: What physical writes for the contracts of its director.
 DIRECTOR_ALLOWS_THE_LIMBS = {"target": DIRECTOR, "set_arguments": {
     "allowed_contracts": ", ".join(SKILL_AND_LIMB_CONTRACTS)}}
+#: The contracts of the director of so101_simulation: those of physical,
+#: and the task of an OpenArm's task director, which so101_simulation wires.
+SO101_CONTRACTS = [*SKILL_AND_LIMB_CONTRACTS, "task_director:v1"]
+SO101_DIRECTOR_ALLOWS = {"target": DIRECTOR, "set_arguments": {
+    "allowed_contracts": ", ".join(SO101_CONTRACTS)}}
 #: What every simulation launcher with robots writes at its top level for
 #: the headset: its clock, and Waldo's panel showing it.
 HEADSET_WIRING = [
@@ -315,24 +330,38 @@ WALDO_COMMANDER_WIRING = [
 #: of launch variables of the brain. The two launchers write the same
 #: adjustment, so a workflow runs on a physical OpenArm with the models and
 #: the keys that it ran with in the simulation.
-GEMINI_ROUTER_BRAIN = {
-    "target": "brain_inst", "when": {"brain": "vlm_router_brain"},
-    "set_arguments": {"perception_model": "gemini-robotics-er-2-preview",
-                      "manipulation_model": "gemini-robotics-er-2-preview"},
-    "set_env_from_launch": {"any_of": [["OPENAI_COMPATIBLE_API_BASE", "OPENAI_COMPATIBLE_API_KEY"], ["GEMINI_API_KEY"]]},
-}
-#: The launchers that write GEMINI_ROUTER_BRAIN.
-GEMINI_ROUTER_BRAIN_LAUNCHERS = ("mcp/simulation_mcp.json5", "physical.json5")
+#: The guard of each names the options of its OpenArm that deploy the router
+#: brain.
+def gemini_router_brain(robot):
+    return {
+        "target": "brain_inst", "when": {"brain": ROUTER_BRAINS[robot]},
+        "set_arguments": {"perception_model": "gemini-robotics-er-2-preview",
+                          "manipulation_model": "gemini-robotics-er-2-preview"},
+        "set_env_from_launch": {"any_of": [["OPENAI_COMPATIBLE_API_BASE", "OPENAI_COMPATIBLE_API_KEY"], ["GEMINI_API_KEY"]]},
+    }
+
+
+#: The launchers that write gemini_router_brain, and the OpenArm of each.
+GEMINI_ROUTER_BRAIN_LAUNCHERS = {"mcp/simulation_mcp.json5": "openarm_sim", "physical.json5": "openarm"}
 #: The adjustment that sets the models of the router brain in each launcher
 #: with OpenArms. The launchers of GEMINI_ROUTER_BRAIN_LAUNCHERS write
-#: GEMINI_ROUTER_BRAIN; the others align the grab and the place with
+#: gemini_router_brain; the others align the grab and the place with
 #: gpt-6-astra, and the brain reads its keys from the environment of the
 #: launch or the join that starts it.
 ROUTER_BRAIN_MODELS = {
-    path: {"target": "brain_inst", "when": {"brain": "vlm_router_brain"},
+    path: {"target": "brain_inst", "when": {"brain": ROUTER_BRAINS["openarm_sim"]},
            "set_arguments": {"manipulation_model": "gpt-6-astra"}}
     for path in ROBOT_LAUNCHERS
-} | {path: GEMINI_ROUTER_BRAIN for path in GEMINI_ROUTER_BRAIN_LAUNCHERS}
+} | {path: gemini_router_brain(robot) for path, robot in GEMINI_ROUTER_BRAIN_LAUNCHERS.items()}
+#: The model keys of the task director of the MCP launcher: ANTHROPIC_API_KEY
+#: first, for the director's default models, then the sets of the router
+#: brain, so a launch with the brain's set alone is clean.
+TASK_DIRECTOR_KEYS = {
+    "target": TASK_DIRECTOR, "when": {"brain": "task_director"},
+    "set_env_from_launch": {"any_of": [["ANTHROPIC_API_KEY"],
+                                       ["OPENAI_COMPATIBLE_API_BASE", "OPENAI_COMPATIBLE_API_KEY"],
+                                       ["GEMINI_API_KEY"]]},
+}
 
 #: The join that runs manipulation workflows on a physical OpenArm, as the
 #: options it selects on the robot's own axes: a v2 with no commander of its
@@ -521,8 +550,8 @@ class FragmentInventoryTests(unittest.TestCase):
         for directory, expected in [
             ("openarm/fragments", {"ai_brain_vla.json5", "cameras.json5", "cameras_sim.json5",
                                    "ker_commander.json5", "lerobot_recorder.json5", "motion_planner.json5",
-                                   "openarm.json5", "openarm_sim.json5", "vlm_router_brain.json5",
-                                   "web_commander.json5"}),
+                                   "openarm.json5", "openarm_sim.json5", "task_director.json5",
+                                   "vlm_router_brain.json5", "web_commander.json5"}),
             ("so101/fragments", {"cameras.json5", "cameras_sim.json5", "lerobot_recorder.json5",
                                  "motion_planner.json5", "so101.json5", "so101_leader.json5",
                                  "so101_sim.json5"}),
@@ -654,11 +683,12 @@ class SharedRobotBlockTests(unittest.TestCase):
                 # applier of worlds is the MCP launcher's alone, and the test
                 # below holds it to its link of the brain. The models of the
                 # router brain are the launcher's own, and ROUTER_BRAIN_MODELS
-                # holds each launcher to them.
+                # holds each launcher to them; so are the task director's keys,
+                # which the MCP launcher alone names.
                 blocks[option][path] = [
                     entry for entry in entries
                     if entry["target"] not in ("simulation_inst", "sim_harness_inst")
-                    and entry not in ROUTER_BRAIN_MODELS.values()
+                    and entry not in ROUTER_BRAIN_MODELS.values() and entry != TASK_DIRECTOR_KEYS
                 ]
         for option, per_launcher in sorted(blocks.items()):
             first, *rest = sorted(per_launcher)
@@ -676,7 +706,7 @@ class SharedRobotBlockTests(unittest.TestCase):
                                if entry["target"] == "sim_harness_inst"]
                     expected = [{
                         "target": "sim_harness_inst",
-                        "when": {"world_control": "world_control", "brain": ["ai_brain_vla", "vlm_router_brain"]},
+                        "when": {"world_control": "world_control", "brain": ALL_BRAINS["openarm_sim"]},
                         "add_links": {"brain_model": ["brain_inst"]},
                     }] if (path, option) == ("mcp/simulation_mcp.json5", "openarm_sim") else []
                     self.assertEqual(applier, expected)
@@ -953,13 +983,14 @@ class CombinationsTests(unittest.TestCase):
         # A join is plain (1) or under any selection of the robot's axes: an
         # OpenArm has two models, three commanders (`none` among
         # them), a recorder, a rig (off or on, `none` being the simulated
-        # rig's off), a brain (off, ai_brain_vla or vlm_router_brain) and a
+        # rig's off), a brain (off, ai_brain_vla or vlm_router_brain, and on
+        # the simulated OpenArm task_director) and a
         # motion planner; an SO-101 two commanders, a recorder, a rig and a motion
         # planner. A selection its constraints refuse is still enumerated, and reported refused when it
         # resolves. The physical OpenArm has no plain join: its model has no
         # default, so every join names one.
         openarm, so101 = 2 * 3 * 2 * 2 * 3 * 2, 1 + 2 * 2 * 2 * 2
-        openarm_sim, so101_sim = 1 + openarm, 1 + 2 * 2 * 2 * 2
+        openarm_sim, so101_sim = 1 + 2 * 3 * 2 * 2 * 4 * 2, 1 + 2 * 2 * 2 * 2
         # A base has four axes of its own, its rig (off or its camera), its
         # navigator (none or base_navigator), its lidar rig (off or its
         # lidar) and its mapper (off or the room mapper).
@@ -997,7 +1028,7 @@ class CombinationsTests(unittest.TestCase):
         # its axes (the v2's, or the SO-101's) and joined by any simulated arm
         # robot.
         stacks = (1 + 2 + 2) * 2 * 3
-        alpha_openarm, alpha_so101 = 2 * 3 * 2 * 2 * 3 * 2, 2 * 2 * 2 * 2
+        alpha_openarm, alpha_so101 = 2 * 3 * 2 * 2 * 4 * 2, 2 * 2 * 2 * 2
         sim = combos("openarm_simulation")
         self.assertEqual(len(sim), stacks * (alpha_openarm + openarm_sim + so101_sim))
         self.assertIn(["combo", "openarm_simulation", "simulation=mujoco,robot_control=robot_control", "", "", "", "-"], sim)
@@ -1625,7 +1656,7 @@ class CombinationsTests(unittest.TestCase):
                 with self.subTest(path=path, robot=robot):
                     entries = robot_option(document, robot)["adjustments"]
                     thinking, = [a for a in entries
-                                 if a["target"] == SERVER and a.get("when") == {"brain": BRAINS}]
+                                 if a["target"] == SERVER and a.get("when") == {"brain": ALL_BRAINS[robot]}]
                     self.assertEqual(thinking["add_links"], {
                         "item_perception": ["brain_inst"], "item_manipulation": ["brain_inst"], "brain_model": ["brain_inst"]})
 
@@ -1691,17 +1722,17 @@ class CombinationsTests(unittest.TestCase):
         # its aligning model looks before a grasp, starts on the models its
         # launcher sets (ROUTER_BRAIN_MODELS), and plans its transits with the
         # copy's motion planner when the copy selects one.
-        def sees(path, rig, enrols):
+        def sees(path, robot, rig, enrols):
             writes = []
             if enrols:
                 writes.append({"target": "brain_inst", "when": {"brain": "ai_brain_vla", "simulation": "waldo"},
                                "set_arguments": {"perception_gallery": "waldo_catalogue"}})
-            writes.append({"target": "brain_inst", "when": {"brain": BRAINS, "camera_rig": rig},
+            writes.append({"target": "brain_inst", "when": {"brain": ALL_BRAINS[robot], "camera_rig": rig},
                            "set_links": {"camera": "chest", "geometry": "chest"}})
-            writes.append({"target": "brain_inst", "when": {"brain": "vlm_router_brain", "camera_rig": rig},
+            writes.append({"target": "brain_inst", "when": {"brain": ROUTER_BRAINS[robot], "camera_rig": rig},
                            "add_links": {"wrist_cameras": ["wrist_left", "wrist_right"]}})
             writes.append(ROUTER_BRAIN_MODELS[path])
-            writes.append({"target": "brain_inst", "when": {"brain": "vlm_router_brain", "motion_planner": "motion_planner"},
+            writes.append({"target": "brain_inst", "when": {"brain": ROUTER_BRAINS[robot], "motion_planner": "motion_planner"},
                            "set_links": {"motion_planning": "planner_inst"}})
             return writes
 
@@ -1713,12 +1744,67 @@ class CombinationsTests(unittest.TestCase):
                 with self.subTest(path=path, robot=robot):
                     writes = [a for a in robot_option(document, robot)["adjustments"]
                               if a["target"] == "brain_inst" and "set_framework" not in a]
-                    expected = (sees(path, "cameras_sim", enrols=True) if robot == "openarm_sim"
-                                else sees(path, "cameras", enrols=False))
+                    expected = (sees(path, robot, "cameras_sim", enrols=True) if robot == "openarm_sim"
+                                else sees(path, robot, "cameras", enrols=False))
                     self.assertEqual(writes, expected)
                     for write in writes:
                         self.assertNotIn("perception_gallery", write.get("set_arguments", {}) if robot != "openarm_sim" else {},
                                          "a physical brain enrols nothing")
+
+    def test_the_task_director_stands_beside_the_router_brain(self):
+        root = Path(__file__).resolve().parents[2]
+        # The simulated OpenArm's task_director option deploys the router
+        # brain and the task director together; the physical OpenArm does
+        # not offer it.
+        axes = {axis["name"]: axis for axis in
+                combinations.load_json5(root / ROBOT_FILES["openarm_sim"], "openarm_sim")["components"]}
+        self.assertEqual(axes["brain"]["options"]["task_director"],
+                         {"fragments": ["vlm_router_brain.json5", "task_director.json5"]})
+        axes = {axis["name"]: axis for axis in
+                combinations.load_json5(root / ROBOT_FILES["openarm"], "openarm")["components"]}
+        self.assertEqual(list(axes["brain"]["options"]), BRAINS)
+        # The director reaches the robot through its own instances alone:
+        # the backbone, the initializer, the tree of frames and the router
+        # brain. Its motion planner's slot is vacant until a launcher binds it.
+        fragment = combinations.load_json5(root / "openarm/fragments/task_director.json5", "task_director")
+        self.assertNotIn("adjustments", fragment)
+        [deployment] = fragment["deployments"]
+        self.assertEqual(deployment["source"], {"name": "task_director", "tag": "v1"})
+        [instance] = deployment["instances"]
+        self.assertEqual(instance["instance_id"], TASK_DIRECTOR)
+        self.assertEqual(instance["arguments"], {"runs_root": "/var/tmp/peppy_task_director"})
+        links = dict(instance["links"])
+        self.assertEqual(set(links.pop("motion_planning")), {"vacant"})
+        self.assertEqual(links, {
+            **dict.fromkeys(["limb_motion", "limb_state", "postures", "robot_stop", "workspace", "collision_status"],
+                            "backbone_inst"),
+            **dict.fromkeys(["robot_identity", "robot_guide", "sensor_mounts"], "init_inst"),
+            "transform_lookup": "transforms_inst",
+            **dict.fromkeys(["item_perception", "item_manipulation", "brain_model"], "brain_inst"),
+        })
+        # Every launcher lists the director under the robot and gives it the
+        # rig's cameras and the copy's planner; the MCP launcher alone names
+        # its model keys, after which a launch with GEMINI_API_KEY alone is
+        # clean.
+        for path in SIMULATION_LAUNCHERS:
+            if "openarm_sim" not in ROBOT_LAUNCHERS[path]:
+                continue
+            with self.subTest(path=path):
+                document = combinations.load_json5(root / path, path)
+                writes = [a for a in robot_option(document, "openarm_sim")["adjustments"]
+                          if (a["target"] == TASK_DIRECTOR and "set_framework" not in a)
+                          or a.get("when") == {"brain": "task_director"}]
+                keys = [TASK_DIRECTOR_KEYS] if path == "mcp/simulation_mcp.json5" else []
+                self.assertEqual(writes, [
+                    {"target": SERVER, "when": {"brain": "task_director"},
+                     "add_links": {"task_director": [TASK_DIRECTOR]}},
+                    *keys,
+                    {"target": TASK_DIRECTOR, "when": {"brain": "task_director", "camera_rig": "cameras_sim"},
+                     "add_links": {"color_cameras": ["wrist_left", "wrist_right"], "rgbd_cameras": ["chest"],
+                                   "camera_geometry": ["wrist_left", "wrist_right", "chest"]}},
+                    {"target": TASK_DIRECTOR, "when": {"brain": "task_director", "motion_planner": "motion_planner"},
+                     "set_links": {"motion_planning": "planner_inst"}},
+                ])
 
     def test_the_backbone_reads_the_geometry_of_its_rigs_chest_camera(self):
         root = Path(__file__).resolve().parents[2]
@@ -1797,7 +1883,8 @@ class CombinationsTests(unittest.TestCase):
         # the simulation's clock on the instances it deploys where it deploys
         # them, its transform server among them; the commander, the recorder,
         # an OpenArm's brain and its motion planner are shared with the
-        # physical robot, so the launcher binds those.
+        # physical robot, so the launcher binds those, and the task director
+        # beside the brain too.
         for robot, path in ROBOT_FILES.items():
             with self.subTest(path=path):
                 document = combinations.load_json5(root / path, path)
@@ -1819,7 +1906,7 @@ class CombinationsTests(unittest.TestCase):
                 with self.subTest(path=path, robot=robot):
                     clocked = [a for a in robot_option(document, robot)["adjustments"] if "set_framework" in a]
                     # A base shares no instance with a physical robot.
-                    expected = {"openarm": ["commander_inst", "recorder_inst", "brain_inst", "planner_inst"],
+                    expected = {"openarm": ["commander_inst", "recorder_inst", "brain_inst", "planner_inst", TASK_DIRECTOR],
                                 "so101": ["commander_inst", "recorder_inst", "planner_inst"],
                                 BASE_FAMILY: []}[family_of(robot)]
                     self.assertCountEqual(
@@ -2164,7 +2251,7 @@ class CombinationsTests(unittest.TestCase):
                     ([RENDERING_ON] if path == "mcp/simulation_mcp.json5" else [])
                     + [SERVER_CLOCK]
                     + ([DIRECTOR_CLOCK] if path in DIRECTOR_ON_THE_SIMULATION_CLOCK else [])
-                    + ([DIRECTOR_ALLOWS_THE_LIMBS] if path == "so101_simulation.json5" else [])
+                    + ([SO101_DIRECTOR_ALLOWS] if path == "so101_simulation.json5" else [])
                     + HEADSET_WIRING
                     + (WALDO_COMMANDER_WIRING if path in WALDO_COMMANDER_LAUNCHERS else [])
                 )
@@ -2214,9 +2301,10 @@ class CombinationsTests(unittest.TestCase):
         self.assertEqual(instance["daemon_scopes"], {"fleet": {"members": ["list", "contract", "changes", "lease", "check_move"]}})
         self.assertNotIn("links", instance)
         self.assertNotIn("core_node", instance)
-        # A run in a simulation commands the skills of the brain of a robot,
-        # and no arm or gripper move of limb_motion.
-        self.assertEqual(contracts_of(instance["arguments"]), SKILL_CONTRACTS)
+        # A run in a simulation commands the skills of the brain of a robot
+        # and the task of its task director, and no arm or gripper move of
+        # limb_motion.
+        self.assertEqual(contracts_of(instance["arguments"]), WORKFLOW_CONTRACTS)
         self.assertNotIn("adjustments", fragment)
         # The MCP launcher does not set the contracts of its director, which
         # allows those of the fragment: the robots that a chat adds there
@@ -2226,9 +2314,10 @@ class CombinationsTests(unittest.TestCase):
         # The SO-101 of so101_simulation has no brain: its director allows
         # limb_state and limb_motion, the one way a workflow reads and moves
         # that arm and that gripper, beside the skills that an OpenArm with
-        # a brain answers. It allows neither postures nor workspace.
+        # a brain answers, and the task of an OpenArm's task director. It
+        # allows neither postures nor workspace.
         so101_launcher = combinations.load_json5(root / "so101_simulation.json5", "so101_simulation.json5")
-        self.assertEqual(director_contracts_set(so101_launcher), [SKILL_AND_LIMB_CONTRACTS])
+        self.assertEqual(director_contracts_set(so101_launcher), [SO101_CONTRACTS])
         # A physical OpenArm v2 that joins with its rig and a brain answers
         # the skills, so a workflow picks up, places and drops items there
         # through the manipulation of the brain. An SO-101 has no brain, and
@@ -2591,12 +2680,14 @@ class CombinationsTests(unittest.TestCase):
                     # An OpenArm's rig, physical or rendered, also feeds the
                     # brain's camera slot, so there the brain is a consumer
                     # too.
-                    requires.append({"brain": BRAINS})
+                    requires.append({"brain": ALL_BRAINS[Path(path).stem]})
                 self.assertEqual(consumer["requires"], requires)
                 self.assertIn("launch with robot_control", consumer["reason"])
                 self.assertIn("robot_commander=none and launch with xr_commander", consumer["reason"])
-                if {"brain": BRAINS} in requires:
+                if Path(path).stem == "openarm":
                     self.assertIn("ai_brain_vla or vlm_router_brain", consumer["reason"])
+                if Path(path).stem == "openarm_sim":
+                    self.assertIn("ai_brain_vla, vlm_router_brain or task_director", consumer["reason"])
         # The base has no commander axis of its own and no role: the stack's
         # commander or its navigator leads it. Its rendered rig's consumers
         # are the robots' endpoint, the headset leading it, and its
@@ -2632,6 +2723,48 @@ class CombinationsTests(unittest.TestCase):
                 # refusal before the consumer rule's.
                 self.assertIs(robot["constraints"][0], rule)
                 self.assertIn(remedy, rule["reason"])
+
+    def test_the_task_director_needs_the_planner_and_the_rendered_rig(self):
+        root = Path(__file__).resolve().parents[2]
+        # The director reads the arms from the motion planner and looks
+        # through the rendered rig, so a copy that selects it without either
+        # is refused at launch.
+        robot = combinations.load_json5(root / "openarm/fragments/openarm_sim.json5", "openarm_sim")
+        rule, = [c for c in robot["constraints"] if c.get("when") == {"brain": "task_director"}]
+        whole = {"model": "openarm_v2", "brain": "task_director", "motion_planner": "motion_planner",
+                 "camera_rig": "cameras_sim"}
+        self.assertEqual(broken_constraints([robot], whole), [])
+        # No planner (the axis left unselected), or the rig off.
+        no_planner = {axis: option for axis, option in whole.items() if axis != "motion_planner"}
+        for selection in [no_planner, {**whole, "camera_rig": "none"}]:
+            with self.subTest(selection=selection):
+                self.assertEqual(broken_constraints([robot], selection), [rule["reason"]])
+        self.assertIn("or another brain", rule["reason"])
+
+    def test_the_documented_v1_join_of_simulation_mcp_is_not_refused(self):
+        root = Path(__file__).resolve().parents[2]
+        # simulation_mcp's OpenArm entry selects the rendered rig and the
+        # task director. A v1 can have no rendered rig, so its documented
+        # join names the router brain too. A word wins on its own axis, and
+        # the entry's other axes stay selected.
+        document = combinations.load_json5(root / "mcp/simulation_mcp.json5", "simulation_mcp")
+        entry, = [e for e in document["deployments"] if e.get("robot") == "openarm_sim"]
+        robot = combinations.load_json5(root / "openarm/fragments/openarm_sim.json5", "openarm_sim")
+        words = "openarm_v1,camera_rig=none,vlm_router_brain"
+        self.assertIn(f"`--with {words}`", " ".join(document["description"]))
+        axes = {option: axis["name"] for axis in robot["components"] for option in axis["options"]}
+
+        def joined(words):
+            selection = dict(entry["with"])
+            for word in words.split(","):
+                axis, _, option = word.rpartition("=")
+                selection[axis or axes[option]] = option
+            return selection
+
+        self.assertEqual(broken_constraints([robot], joined(words)), [])
+        # Without the router brain the director's rule refuses the join.
+        rule, = [c for c in robot["constraints"] if c.get("when") == {"brain": "task_director"}]
+        self.assertEqual(broken_constraints([robot], joined("openarm_v1,camera_rig=none")), [rule["reason"]])
 
     def test_the_ker_is_offered_on_a_v2_alone(self):
         root = Path(__file__).resolve().parents[2]
@@ -3124,7 +3257,7 @@ class CombinationsTests(unittest.TestCase):
         # no robot.
         self.assertEqual([entry for entry in document["deployments"] if "robot" in entry], [
             {"robot": "openarm_sim",
-             "with": {"robot_commander": "none", "camera_rig": "cameras_sim", "brain": "vlm_router_brain",
+             "with": {"robot_commander": "none", "camera_rig": "cameras_sim", "brain": "task_director",
                       "motion_planner": "motion_planner"}},
             {"robot": "so101_sim", "with": {"robot_commander": "none", "camera_rig": "cameras_sim",
                                             "motion_planner": "motion_planner"}},
@@ -3501,13 +3634,14 @@ class ResolveTests(unittest.TestCase):
         self.assertIn("run `peppy repo refresh` before planning", str(failure.exception))
 
     def test_a_brain_of_the_private_hub_is_resolved_and_not_launched(self):
-        """The image of a brain holds its source, and the log of the launch
-        job and the disk its launches build on are open to a reader of this
-        public repository: the skip file keeps each brain out of the plan."""
+        """The image of a brain, and of the task director, holds its source,
+        and the log of the launch job and the disk its launches build on are
+        open to a reader of this public repository: the skip file keeps each
+        of them out of the plan."""
         skips = combinations.read_node_reasons(ROOT / ".github/unlaunchable-nodes.json5")
         candidate = combinations.Candidate(
             "openarm_simulation", "openarm_simulation.json5", "simulation=mujoco", "", "", local=False)
-        for brain in ("ai_brain_vla", "vlm_router_brain"):
+        for brain in ("ai_brain_vla", "vlm_router_brain", "task_director"):
             with self.subTest(brain=brain):
                 answer = resolved_plan("sim_mujoco:v1", f"{brain}:v1")
                 resolution = combinations.resolution_of(candidate, answer, skips)

@@ -5,8 +5,10 @@
 
 It runs against a daemon whose registry holds the public hubs alone, which
 the job public-hubs of .github/workflows/tests.yml starts. The brains of an
-OpenArm, ai_brain_vla and vlm_router_brain, are nodes of the private hub, as
-waldo and sim_harness are, so that daemon holds the manifest of none of them.
+OpenArm, ai_brain_vla and vlm_router_brain, and the task director, which the
+brain option task_director deploys beside the router brain, are nodes of the
+private hub, as waldo and sim_harness are, so that daemon holds the manifest
+of none of them.
 
 Each launch of PUBLIC_LAUNCHES, which the Readme gives to a reader with the
 public hubs alone, must resolve, and `peppy stack resolve` must check the
@@ -36,8 +38,15 @@ PUBLIC_LAUNCHES = (
     ("physical", "--join", "openarm:alpha", "--with", "alpha.openarm_v2"),
 )
 
-# The brains of an OpenArm, each a node of the private hub under its own name.
-PRIVATE_BRAINS = ("ai_brain_vla", "vlm_router_brain")
+# The brain options of an OpenArm, each named after the node of the private
+# hub it deploys, and the parts of the copy that a launch of the option
+# selects beside it: the task director needs the robot's rendered cameras and
+# its motion planner, which the constraints of openarm_sim.json5 require.
+PRIVATE_BRAINS = {
+    "ai_brain_vla": (),
+    "vlm_router_brain": (),
+    "task_director": ("cameras_sim", "motion_planner"),
+}
 BRAIN_TAG = "v1"
 
 # What the rejection of a launch says to do about a node that no registered
@@ -78,8 +87,10 @@ def unchecked_lines(completed):
 
 
 def brain_launch(brain):
-    """The words of a simulated OpenArm in MuJoCo with `brain`."""
-    return ("openarm_simulation", "--with", f"mujoco,alpha.{brain}")
+    """The words of a simulated OpenArm in MuJoCo with `brain` and the parts
+    its option needs beside it."""
+    parts = (*PRIVATE_BRAINS[brain], brain)
+    return ("openarm_simulation", "--with", ",".join(["mujoco", *(f"alpha.{part}" for part in parts)]))
 
 
 def resolved(launch, run):

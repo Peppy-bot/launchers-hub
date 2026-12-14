@@ -192,8 +192,9 @@ episodes. The brain runs on the copy's machine, or on the machine its word
 names: `--with
 ai_brain_vla@cn-gpu-box` runs it on `cn-gpu-box`, a machine with an NVIDIA
 GPU for its perception models, and the rest of the robot on its own
-machine. `simulation_mcp` gives every `openarm_sim` copy `vlm_router_brain`
-from its entry. It and `physical` run the router brain on Gemini
+machine. `simulation_mcp` gives every `openarm_sim` copy `task_director`
+from its entry, the router brain with the task director beside it. It and
+`physical` run the router brain on Gemini
 Robotics-ER for perception and manipulation, and name an `any_of` of launch
 variables of the brain, the two variables of an OpenAI-compatible API or
 `GEMINI_API_KEY`: the brain takes the first set
@@ -205,7 +206,30 @@ and a brain with launch variables runs on the coordinator.
 align the grab and the place with `gpt-6-astra`: there the brain reads its
 keys from the environment of the shell that starts it, `OPENROUTER_API_KEY`
 for that model. `--with ai_brain_vla` on a join of `simulation_mcp`
-replaces the router brain.
+replaces the router brain and the task director.
+
+The simulated OpenArm's `brain` axis also offers `task_director`, which
+deploys `vlm_router_brain` and, beside it, the node `task_director`: it runs a
+task given in words on the robot in a closed loop, through the router
+brain's skills and the robot's own contracts, the backbone's, the
+initializer's, the transform server's, the rig's cameras and the motion
+planner, which a copy with `task_director` must select. Its `task_director` contract is listed
+under the robot's name on the `robot_control` endpoint, and a workflow step
+calls it through `workflow_director`. It calls its models with
+`ANTHROPIC_API_KEY`, or through an OpenAI-compatible API with
+`OPENAI_COMPATIBLE_API_BASE` and `OPENAI_COMPATIBLE_API_KEY`, and never with
+`GEMINI_API_KEY`: without such a key it runs and refuses each task. A
+`peppy stack join` gives it the set that the join's own shell holds
+complete, also when the launch kept `ANTHROPIC_API_KEY`: a join from a
+shell with `GEMINI_API_KEY` alone starts it with no model, unless that shell
+exports `ANTHROPIC_API_KEY` (or the API's pair) too. The
+node `task_director` is in the private node repository, as the router brain
+beside it is: a copy selects `task_director` only where that repository is
+registered.
+`simulation_mcp` names the `any_of` `ANTHROPIC_API_KEY`, the API's two
+variables, `GEMINI_API_KEY` for it, so a launch with the brain's set alone is
+clean; `openarm_simulation` and `so101_simulation` give it the environment of
+the shell that starts it. The physical OpenArm does not offer it.
 
 A v2 copy's `motion_planner` axis adds the motion planner, the node
 `motion_planner`, which takes the robot's model from its initializer's identity,
@@ -219,8 +243,9 @@ robot's own body and the planning scene's objects alone. Its clearance,
 `min_clearance_m`, stands at the backbone's `d_safe_m`, so the backbone's guard
 does not slow an arm on a planned path. The fragment states where each of its
 values comes from.
-When the copy also runs `vlm_router_brain`, each launcher binds the planner to
-the brain's `motion_planning` slot, and the brain plans the arm's transit to the
+When the copy also runs `vlm_router_brain` or `task_director`, each launcher
+binds the planner to the brain's `motion_planning` slot, and the director's,
+and the brain plans the arm's transit to the
 point above an item and above the spot of a place with it; the brain's fragment
 writes that slot vacant otherwise, and the brain moves by the backbone's lines.
 The planner's tools are listed under the robot's name on the `robot_control`
@@ -438,7 +463,8 @@ Rendered cameras require v2: `openarm_sim` declares the rig,
 [fragments/cameras_sim.json5](fragments/cameras_sim.json5), off unless a
 copy selects it, and refuses it on a v1, so where a launcher's entry
 selects the rig for every copy, as `simulation_mcp` does, a v1 joins with
-`--with openarm_v1,camera_rig=none`; the camera
+`--with openarm_v1,camera_rig=none,vlm_router_brain` (the task director,
+which that entry also selects, needs the rig); the camera
 geometry lives in the simulation's OpenArm configuration and matches the v2
 link layout. Real camera devices remain configured in
 [fragments/cameras.json5](fragments/cameras.json5).
@@ -524,7 +550,7 @@ requirements and the full option table.
 ## Troubleshooting
 
 **`deployment <id>: Dependencies missing from nodes cache (...): <name>:<tag>`**
-The repo providing that node isn't registered with the daemon. Run `peppy repo add /path/to/<repo>` and `peppy repo refresh`, then launch again. For `vlm_router_brain:v1`, `ai_brain_vla:v1`, `waldo:v1` and `sim_harness:v1`, that repo is the private node repository: register it where you have access to it, or launch without the option that deploys the node ([Options that need the private node repository](../Readme.md#options-that-need-the-private-node-repository)).
+The repo providing that node isn't registered with the daemon. Run `peppy repo add /path/to/<repo>` and `peppy repo refresh`, then launch again. For `vlm_router_brain:v1`, `ai_brain_vla:v1`, `task_director:v1`, `waldo:v1` and `sim_harness:v1`, that repo is the private node repository: register it where you have access to it, or launch without the option that deploys the node ([Options that need the private node repository](../Readme.md#options-that-need-the-private-node-repository)).
 
 **The launch stalls on the simulation's build**
 The first build pulls the sim base image and can outlive the daemon's idle timeout. Build it once beforehand with a longer timeout, then launch:

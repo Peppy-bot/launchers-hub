@@ -41,8 +41,10 @@
             // the camera's image: a depth point behind the padded robot marks
             // nothing, cut out up to shadow_threshold_m behind it and in its
             // shadow farther back. The cost: an obstacle the camera reads within
-            // 6 cm of the arm is not mapped, and the planning scene's objects
-            // are still avoided. Those objects are padded alike, a box's faces
+            // 6 cm of the arm is not mapped, and one it reads through that band,
+            // up to shadow_threshold_m behind the padded arm, has its cube
+            // cleared though a point hit it; the planning scene's objects are
+            // still avoided. Those objects are padded alike, a box's faces
             // moving out by the offset over the square root of 3 (34.6 mm), so
             // an item shorter than that resting on a box is avoided only as the
             // box itself.

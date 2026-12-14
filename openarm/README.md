@@ -189,8 +189,9 @@ measured on the physical arm. The padding covers cables tied along the arm
 with short loops at the joints, routed along the back side of the arm as
 Enactic's [arm wiring guide](https://docs.openarm.dev/1.0/hardware/wiring-and-casing-guide/arm-wiring)
 (1.0 Wiring and Casing Guide) routes them. The cost: an obstacle the camera
-reads within 6 cm of the arm is not mapped. The planning scene's objects are
-still avoided at `min_clearance_m`.
+reads within 6 cm of the arm is not mapped, and one it reads through that band,
+up to `shadow_threshold_m` (0.1 m) behind the padded arm, has its cube cleared.
+The planning scene's objects are still avoided at `min_clearance_m`.
 
 Install [the camera udev rules](rules/99-openarm-cameras.rules), following their
 header, before selecting `cameras`. That option brings up both wrist cameras

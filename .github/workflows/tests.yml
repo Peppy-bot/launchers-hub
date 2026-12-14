@@ -48,14 +48,16 @@ name: Tests
 # launcher's whole selection space to the structural checks a launch would
 # run, and `peppy stack resolve` splits the combinations into the launchable,
 # the refused (the launcher's own constraints, quoted), and the skipped (a
-# deployed node needs hardware the runner has none of, per
+# deployed node needs hardware the runner has none of, or is a node of the
+# private hub whose image holds its source, per
 # .github/unlaunchable-nodes.json5). The resolve also holds each flat plan to
 # the link rules a launch would reject it for, reading the manifest of every
 # node it deploys, and to the daemon scope rules, reading the exposure
 # document of every exposure deployment, so `discover` boots a daemon of its
 # own and refreshes the hub repositories into this machine's caches before it
 # plans; a resolve reporting either family unchecked fails the job, except
-# where the link rules alone went unchecked for a reason the workflow
+# where nothing but the manifest of a node went unread (the link rules, and
+# the daemon scopes of that node's deployment) for a reason the workflow
 # tolerates, a fork's pull request with no deploy key for the private hub:
 # there the run summary names every combination left unproven and the job
 # stays green. A resolve refusing the daemon scopes fails the job as a broken
@@ -74,9 +76,12 @@ name: Tests
 # launches of its shard one after the other: `peppy
 # stack launch` resolves the launcher, adds each deployment's node, builds its
 # container image, and runs it, returning only once every node has ended its
-# setup. A launch of `simulation_mcp` also builds, and starts none of, the
-# nodes of each robot and feature its framework endpoint's scope offers, so
-# a later join of one of them builds nothing. Before any launch, the job runs
+# setup. The job launches with `--no-prebuild`: without it, a launch of
+# `simulation_mcp` also builds the nodes of each robot its framework
+# endpoint's scope offers, the router brain of its OpenArm among them, a
+# node of the private hub that no runner of this public repository builds.
+# So a launch here builds the nodes it starts, and a planned join builds the
+# nodes of its copy. Before any launch, the job runs
 # each refused launch of the plan without the launch variables it needs: it
 # must be refused, with a message that names each of them, and the stack
 # must hold the nodes it held before, so the launch added and built none. A simulated robot's initializer ends its setup when the simulation
@@ -126,8 +131,8 @@ name: Tests
 # use, boot an isolated daemon. The rebuildable caches live on the sticky
 # disk of each shard: apptainer's pulled layers, uv's wheels and interpreters,
 # the daemon's container build cache (the crates.io registry and sccache the
-# Rust nodes compile through), the model weights the simulated brain
-# downloads, waldo's state directory, which holds its asset store (the
+# Rust nodes compile through), waldo's state directory, which holds its
+# asset store (the
 # catalogue, scene and robot files the simulation downloads, each under a key
 # whose digest pins its bytes) and its viewer certificates, and the daemon's
 # build artifact cache, where every built node image sits under the
@@ -149,7 +154,7 @@ name: Tests
 # but never writes it; every push to main launches every combination, and that
 # run is what keeps main's snapshot current. Nothing kept there may be state
 # one run depends on another having written, only what apptainer, uv, the
-# daemon, the brain and waldo rebuild or download again from scratch. All of
+# daemon and waldo rebuild or download again from scratch. All of
 # it but the viewer certificates is keyed by content, so an entry is either a
 # hit for the same bytes or a miss; waldo makes a certificate when it finds
 # none, and replaces one before it expires. The fingerprint does not cover a
@@ -178,6 +183,14 @@ name: Tests
 # `~/.cache/launchers-hub-workflow-e2e`) for apptainer, uv, and daemon caches;
 # as with `launch`, pushes to main populate and refresh that snapshot while
 # pull requests read it without writing back.
+#
+# `public-hubs` holds the launches of an OpenArm that need the public hubs
+# alone to that: on a daemon whose registry holds no private hub, each of
+# them resolves over the manifest of every node it deploys, and a launch
+# that selects a brain of the OpenArm, a node of the private hub, is
+# rejected before any build, naming the node
+# (.github/scripts/public_hubs.py). It runs on every run that reaches more
+# than metadata, on the smallest runner, and builds nothing.
 #
 # The last job, `test`, is the one status check the org ruleset requires on
 # main. It is green only when every other job of this workflow succeeded or
@@ -381,17 +394,18 @@ jobs:
       #
       # The link rules the resolve holds each flat plan to are checked
       # against the manifest of every node the plan deploys, read out of this
-      # machine's caches. The waldo simulation node lives in
-      # Peppy-bot/private-nodes-hub, which only an authenticated reader can
-      # clone, so the action gets a repository deploy key: a read-only one,
-      # scoped to that repository alone, held as the
-      # PRIVATE_NODES_HUB_DEPLOY_KEY secret. The action checks github.com's
+      # machine's caches. The waldo simulation node, the applier of worlds
+      # sim_harness and the brains of an OpenArm, ai_brain_vla and
+      # vlm_router_brain, live in Peppy-bot/private-nodes-hub, which only an
+      # authenticated reader can clone, so the action gets a repository
+      # deploy key: a read-only one, scoped to that repository alone, held as
+      # the PRIVATE_NODES_HUB_DEPLOY_KEY secret. The action checks github.com's
       # host key, loads the key into an ssh-agent of this job's own, which
       # dies with the runner, exports the agent's socket for the daemon to
       # inherit, and registers the private hub. A fork's pull request runs
       # without this repository's secrets, so the key arrives empty, the
-      # private hub stays unregistered, and the plan step names waldo's
-      # manifest as one it could not read.
+      # private hub stays unregistered, and the plan step names the manifest
+      # of each of those nodes as one it could not read.
       - name: Install peppy and register the hub repositories
         id: peppy
         uses: Peppy-bot/peppy/.github/actions/hub-ci-peppy@dev
@@ -481,7 +495,8 @@ jobs:
       # above and talks to no daemon; a combination whose link rules or daemon
       # scopes it could not check fails this step, naming the manifest or the
       # exposure document it could not read, unless the step above set
-      # LINK_RULES_UNPROVABLE and the link rules alone went unchecked, when
+      # LINK_RULES_UNPROVABLE and nothing but the manifest of a node went
+      # unread (the link rules, and the daemon scopes of that node), when
       # those combinations pass, stay out of the plan, and are listed in the
       # run summary under that reason. The plan also holds a refused launch
       # for each launcher with planned launches that has a launchable
@@ -595,17 +610,6 @@ jobs:
       # The apptainer cache is named too: the daemon this job boots inherits
       # the environment, so every node image it builds pulls its base layers
       # through (and into) the cache.
-      #
-      # So is the directory ai_brain_vla keeps its model weights in.
-      # The simulated brain runs the sam3_siglip perception model, whose
-      # first load on a machine downloads 7 GB of weights, each file pinned
-      # by its hash, and continues a download that a stopped node left.
-      # `peppy stack launch` forwards its environment to the nodes it starts,
-      # and a node's container sees the runner's home with the sticky disk
-      # under it. A brain lives for seconds in a launch, so one download
-      # spans many launches, and the next run too when the launches of a run
-      # do not complete it: the snapshot of the disk carries the partial
-      # file. The launches and runs after that find the weights.
       - uses: runs-on/action@v2.5.0
         with:
           sticky_cache: custom,path=~/.cache/launchers-hub-ci
@@ -619,7 +623,6 @@ jobs:
         run: |
           echo "CI_CACHE_DIR=$HOME/.cache/launchers-hub-ci" >> "$GITHUB_ENV"
           echo "APPTAINER_CACHEDIR=$HOME/.cache/launchers-hub-ci/apptainer-cache" >> "$GITHUB_ENV"
-          echo "AI_BRAIN_VLA_WEIGHTS=$HOME/.cache/launchers-hub-ci/openarm_ai_brain_vla_weights" >> "$GITHUB_ENV"
 
       # Every node image bootstraps from a base on Docker Hub, and an
       # anonymous pull is charged against a quota tied to the address it comes
@@ -662,8 +665,9 @@ jobs:
       # resolves the launcher under test, and every sibling hub pinned by
       # commit.
       #
-      # The waldo simulation node lives in Peppy-bot/private-nodes-hub, which
-      # only an authenticated reader can clone, so the action gets a
+      # The waldo simulation node, sim_harness and the brains of an OpenArm
+      # live in Peppy-bot/private-nodes-hub, which only an authenticated
+      # reader can clone, so the action gets a
       # repository deploy key: a read-only one, scoped to that repository
       # alone, held as the PRIVATE_NODES_HUB_DEPLOY_KEY secret. The action
       # checks github.com's host key, loads the key into an ssh-agent of this
@@ -820,29 +824,26 @@ jobs:
       # discover job uploaded: its labels and launch words are data that the
       # planner reads, never source that the shell parses.
       #
-      # vlm_router_brain stops at its start when no key reaches a model it
-      # starts on: Gemini Robotics-ER, whose key is GEMINI_API_KEY, and
-      # gpt-6-astra, whose key is OPENROUTER_API_KEY. A launch forwards its
-      # environment to the nodes it starts, so both keys are set here. A
-      # join of a launcher that names launch variables runs without them,
-      # so the brain of each OpenArm that such a join starts gets the values
-      # that the daemon kept from the launch. simulation_mcp names an
-      # `any_of` of two sets, OPENAI_COMPATIBLE_API_BASE and
-      # OPENAI_COMPATIBLE_API_KEY, else GEMINI_API_KEY: the first launch of
-      # it that needs the `any_of` holds the first set, which the planner
-      # gives (its `GIVEN_VALUE`), so its brain comes up through the API,
-      # and the other launches take GEMINI_API_KEY from here. A refused
-      # launch holds the API's base without its key, beside GEMINI_API_KEY.
-      # The values are placeholders: the brain's start only checks that each
-      # value is set and that the base of the API is an http address, its
-      # first search or grab is its first call to the provider or the API,
-      # and no launch here runs one. So no real key is needed, and a pull
-      # request from a fork, which is given no secrets, launches the brain
-      # as well.
+      # No launch here builds or starts a brain of an OpenArm. Both brains
+      # are nodes of the private hub, whose image holds their source, and
+      # this repository is public: the skip file keeps each combination that
+      # deploys one out of the plan (.github/unlaunchable-nodes.json5), and
+      # the planner launches with --no-prebuild, so no launch builds one for
+      # a later join. The discover job still resolves each of those
+      # combinations and holds it to the link rules and the daemon scopes.
+      #
+      # A launch of simulation_mcp needs launch variables all the same,
+      # because a join through its framework endpoint can start the router
+      # brain. It names an `any_of` of two sets, OPENAI_COMPATIBLE_API_BASE
+      # and OPENAI_COMPATIBLE_API_KEY, else GEMINI_API_KEY: the first launch
+      # of it that needs the `any_of` holds the first set, which the planner
+      # gives (its `GIVEN_VALUE`), and the other launches take
+      # GEMINI_API_KEY from here. A refused launch holds the API's base
+      # without its key, beside GEMINI_API_KEY. The values are placeholders:
+      # no launch here calls a provider or an API, so no real key is needed.
       - name: Launch every planned combination start to end
         env:
           GEMINI_API_KEY: launchers-hub-ci-no-provider-call
-          OPENROUTER_API_KEY: launchers-hub-ci-no-provider-call
           SHARD: ${{ matrix.shard }}
           SHARDS: ${{ strategy.job-total }}
         run: |
@@ -971,6 +972,71 @@ jobs:
         if: failure()
         run: tail -n 300 "$RUNNER_TEMP/peppy-serve.log" || true
 
+  # What a reader with the public hubs alone launches of an OpenArm, and
+  # what such a reader is refused. The brains of an OpenArm, ai_brain_vla and
+  # vlm_router_brain, are nodes of the private hub, as waldo and sim_harness
+  # are. The daemon of this job gets no deploy key, so its registry holds the
+  # public hubs alone, on every run. The script holds each launch that the
+  # Readme gives to such a reader (an OpenArm with no brain, in MuJoCo and on
+  # hardware) to a resolve that reads the manifest of every node it deploys,
+  # so that none of them comes from the private hub. It holds a launch that
+  # selects a brain to a rejection before any build that names the node and
+  # what to do about it. The job builds and starts no node: the launch job
+  # builds the nodes of those launches.
+  public-hubs:
+    name: Launch an OpenArm with the public hubs alone
+    needs: [scope, wait-for-peppy]
+    if: needs.scope.outputs.any == 'true'
+    # The smallest RunsOn runner: the job resolves a few launchers and builds
+    # nothing.
+    runs-on: runs-on=${{ github.run_id }}/runner=ci-small${{ fromJSON(github.run_attempt) >= 3 && '/spot=false' || '' }}  # custom Peppy AMI
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          # Nothing here pushes, so the job has no use for a writable
+          # credential sitting in .git/config for every later step to inherit.
+          persist-credentials: false
+
+      - name: Install peppy and register the public hub repositories
+        uses: Peppy-bot/peppy/.github/actions/hub-ci-peppy@dev
+
+      # The daemon below builds nothing, but it refuses to boot unless the
+      # apptainer install beside it is ready for unprivileged use, as the
+      # daemon of the discover job does.
+      - name: Ready the bundled apptainer for unprivileged use
+        run: peppy container setup < /dev/null
+
+      - name: Start an isolated peppy daemon
+        run: |
+          set -euo pipefail
+          PEPPY_MESSAGING_PORT=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+          echo "PEPPY_MESSAGING_PORT=$PEPPY_MESSAGING_PORT" >> "$GITHUB_ENV"
+          export PEPPY_MESSAGING_PORT
+
+          nohup peppy service serve --core-node-name "ci-public-hubs-$GITHUB_RUN_ID" \
+            > "$RUNNER_TEMP/peppy-serve.log" 2>&1 &
+          for _ in $(seq 1 30); do
+            if [ -f "$PEPPY_HOME/daemon_state.json5" ]; then exit 0; fi
+            sleep 1
+          done
+          echo "daemon did not come up; serve log:" >&2
+          cat "$RUNNER_TEMP/peppy-serve.log" >&2
+          exit 1
+
+      - name: Fill the caches the launches resolve against
+        run: peppy repo refresh --strict
+
+      - name: Resolve the public launches and refuse the private brains
+        run: python3 .github/scripts/public_hubs.py
+
+      - name: Show the end of the daemon's log
+        if: failure()
+        run: tail -n 300 "$RUNNER_TEMP/peppy-serve.log" || true
+
   # The lockfile, .github/workflows/actions.lock, holds the commit of each
   # action that the workflows of this repository use, and GitHub Actions runs
   # that commit only. This job fails when the lockfile does not agree with
@@ -1011,7 +1077,7 @@ jobs:
   # when every job above succeeded or was skipped, so a red job blocks the
   # merge whichever job it ran in.
   test:
-    needs: [scope, wait-for-peppy, discover, launch, workflow-e2e, lockfile]
+    needs: [scope, wait-for-peppy, discover, launch, workflow-e2e, public-hubs, lockfile]
     # Runs whatever happened above: on the default condition a failed or
     # cancelled job would leave this check unreported instead of red.
     if: always()

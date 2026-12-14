@@ -13,9 +13,8 @@
 // Each relay also holds a control slot for the simulation's camera
 // response model (sim_camera_control), which forwards the controls a
 // consumer sets on the camera to the simulation's model of that camera.
-// Waldo implements it, so the relays bind it there; MuJoCo and Isaac Sim
-// have no response model, so the slot is written vacant and every camera
-// control refuses on them.
+// MuJoCo and Isaac Sim have no response model, so the slot is written
+// vacant and every camera control refuses on them.
 //
 // Each relay names in every picture its camera's frame, which the
 // initializer's sensor_mounts gives for the relay's instance id.
@@ -27,8 +26,7 @@
 // rig links nothing else into the stack.
 //
 // Camera placement, intrinsics and rates live with the simulation (MuJoCo
-// and Isaac Sim read config/cameras.json5; Waldo's robot MJCF carries the
-// cameras and the robot's catalogue entry the streams), taken from
+// and Isaac Sim read config/cameras.json5), taken from
 // Enactic's published v2 geometry and the head camera CAD assembly. The
 // simulations render this rig on v2 links only, which the robot's
 // constraint holds a copy to.
@@ -74,13 +72,5 @@
           framework: { clock: "simulation" } },
       ],
     },
-  ],
-
-  adjustments: [
-    // Waldo models each rendered camera's response after the real device,
-    // so the relays forward their controls to it.
-    { target: "wrist_left",  when: { simulation: "waldo" }, set_links: { control: "simulation_inst" } },
-    { target: "wrist_right", when: { simulation: "waldo" }, set_links: { control: "simulation_inst" } },
-    { target: "chest",       when: { simulation: "waldo" }, set_links: { control: "simulation_inst" } },
   ],
 }

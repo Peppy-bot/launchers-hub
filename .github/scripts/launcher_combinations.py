@@ -25,11 +25,9 @@ classify refused combinations. The skip file
 classifies unavailable hardware and rollout dependencies. A joined copy
 comes up beside the copies the file deploys. A resolve whose report says the
 link rules or the daemon scopes went unchecked fails the plan, naming the
-caches to fill; where LINK_RULES_UNPROVABLE says why this machine's caches
-lack a node manifest, the combinations that went unchecked for the manifest
-of a node alone pass, stay out of the plan, and are named in the run summary.
-A plain join of an option a daemon scope lists, whose robot's initializer
-names another model than the scope gives the option, fails the plan.
+caches to fill. A plain join of an option a daemon scope lists, whose robot's
+initializer names another model than the scope gives the option, fails the
+plan.
 Of the launchable combinations in scope it keeps the launches that, between
 them, run every configured node instance and every pair of instances that run
 side by side. A resolve names the launch variables the launch needs from the
@@ -118,10 +116,6 @@ JOIN_CHANGE_MARK = "would change"
 LINK_RULES_UNCHECKED_MARK = "link rules not checked"
 DAEMON_SCOPES_UNCHECKED_MARK = "daemon scopes not checked"
 UNCHECKED_MARKS = (LINK_RULES_UNCHECKED_MARK, DAEMON_SCOPES_UNCHECKED_MARK)
-# It writes the daemon scopes it could not check on two lines: one for the
-# node deployments whose manifest the caches do not hold, and one, with this
-# phrase, for the exposure deployments whose document they do not hold.
-EXPOSURE_SCOPES_UNCHECKED_MARK = "exposure deployment(s)"
 
 # `stack resolve` writes one report line for each launch variable the launch
 # needs from the shell that launches: a variable that an instance the launch
@@ -151,16 +145,6 @@ SET_HELD_IN_PART = "in part"
 # calls a provider or an API: a node's start checks that each value is set
 # and has its form, and no launch runs a search or a grab.
 GIVEN_VALUE = "http://127.0.0.1:9/launchers-hub-ci-no-call"
-
-# The environment variable the step that fills the caches sets when it knows
-# they are short: its value says why, in one clause, and a resolve reporting
-# the link rules unchecked is then the expected outcome. The private hub needs
-# a deploy key a fork's pull request is not given, which is the case it names.
-# It excuses what reads the manifest of a node: the link rules, and the daemon
-# scopes of a node deployment. Every exposure document comes from the MCP
-# hub, which every run registers, so a resolve reporting the daemon scopes of
-# an exposure deployment unchecked fails the plan whatever this variable says.
-LINK_RULES_UNPROVABLE = "LINK_RULES_UNPROVABLE"
 
 # The name every previewed and launched copy joins under in CI. A copy name is
 # unique on the stack, and the simulation launchers deploy `alpha`.
@@ -2136,7 +2120,6 @@ def command_plan(root, scope_path, base_root, skips_path, plan_path):
     inventory = read_inventory(root)
     candidates = [candidate for launcher in inventory for candidate in launcher.candidates]
     resolutions = resolve_inventory(root, inventory, skips)
-    unprovable = os.environ.get(LINK_RULES_UNPROVABLE, "").strip()
     for candidate in candidates:
         resolution = resolutions[candidate.key]
         if resolution.verdict is Verdict.BROKEN:
@@ -2145,7 +2128,7 @@ def command_plan(root, scope_path, base_root, skips_path, plan_path):
                 f"{candidate.label} does not resolve and the launcher's constraints "
                 "do not refuse it either"
             )
-        if resolution.verdict is Verdict.UNCHECKED and not excused(resolution, unprovable):
+        if resolution.verdict is Verdict.UNCHECKED:
             raise SystemExit(
                 f"{candidate.label}: {resolution.detail}; register the repositories "
                 "holding those nodes and exposures and run `peppy repo refresh` before planning"
@@ -2182,9 +2165,7 @@ def command_plan(root, scope_path, base_root, skips_path, plan_path):
 
     append_to_env_file(
         "GITHUB_STEP_SUMMARY",
-        plan_summary(
-            candidates, in_scope, resolutions, by_key, selected, units_by_key, unprovable
-        )
+        plan_summary(candidates, in_scope, resolutions, by_key, selected, units_by_key)
         + refused_summary(refused)
         + (shards_summary(split_plan(plan, count)) if launches else ""),
     )
@@ -2230,14 +2211,6 @@ def refused_summary(refused):
     )
 
 
-def excused(resolution, unprovable):
-    """Whether `unprovable`, the reason LINK_RULES_UNPROVABLE gives, covers
-    every rule an unchecked resolution left unchecked: it covers the rules
-    that read the manifest of a node, the link rules and the daemon scopes of
-    a node deployment, and not the daemon scopes of an exposure deployment."""
-    return bool(unprovable) and EXPOSURE_SCOPES_UNCHECKED_MARK not in resolution.detail
-
-
 def markdown_table(title, headers, rows):
     lines = [
         f"\n### {title} ({len(rows)})\n",
@@ -2270,37 +2243,12 @@ def launches_headline(in_scope, launchable, selected):
     )
 
 
-def unchecked_note(candidates, resolutions, unprovable):
-    """What a run whose caches are short owes its reader: the one reason, and
-    every combination no link rule was checked over, nor the daemon scopes of
-    the nodes whose manifest the caches lack. Every combination of the
-    inventory counts, in or out of scope, so a green run says what it left
-    unproven whatever the change reaches."""
-    unchecked = [
-        candidate
-        for candidate in candidates
-        if resolutions[candidate.key].verdict is Verdict.UNCHECKED
-    ]
-    if not unchecked:
-        return ""
-    return (
-        f"\n### 🔓 Link rules not checked ({len(unchecked)})\n\n"
-        f"`peppy stack resolve` checked no link rule over these plans: {unprovable}. "
-        "For a node whose manifest the caches lack, it checked no daemon scope either. "
-        "They resolve; none of them is launched.\n\n"
-        + "".join(f"- {candidate.label}\n" for candidate in unchecked)
-    )
-
-
-def plan_summary(candidates, in_scope, resolutions, launchable, selected, units_by_key, unprovable):
+def plan_summary(candidates, in_scope, resolutions, launchable, selected, units_by_key):
     """The run summary's account of the plan: what launches, what each
     launch stands for, what is left out and why. A `diff` block is the one
     construct a step summary renders in color, so the launches are green `+`
     lines, spelled like the launch job's log groups."""
-    parts = [
-        launches_headline(in_scope, launchable, selected),
-        unchecked_note(candidates, resolutions, unprovable),
-    ]
+    parts = [launches_headline(in_scope, launchable, selected)]
 
     left_out = [key for key in launchable if key not in selected]
     if left_out:
@@ -2367,14 +2315,6 @@ def plan_summary(candidates, in_scope, resolutions, launchable, selected, units_
 # machine, and the fix for a genuinely stuck build is the job's own timeout,
 # not a mid-build abort that names no culprit.
 BUILD_IDLE_TIMEOUT = ["--node-build-idle-timeout-secs", "900"]
-
-# A launch builds the nodes it runs, and no more. Without this, a launch also
-# builds each node that a join of an option of its `robot_membership` scope
-# can bring: for simulation_mcp, the brain of its OpenArm, a node of the
-# private hub that no runner of this public repository builds (see
-# .github/unlaunchable-nodes.json5). A planned join builds the nodes of its
-# copy.
-NO_PREBUILD = ["--no-prebuild"]
 
 STACK_RESET = ["peppy", "stack", "reset"]
 
@@ -2533,7 +2473,7 @@ def launch_command(launch):
         argv += ["--join", f"{option}:{COPY_NAME}"]
     if launch.local:
         argv.append("--local")
-    return argv + NO_PREBUILD + BUILD_IDLE_TIMEOUT
+    return argv + BUILD_IDLE_TIMEOUT
 
 
 def join_command(launch):
@@ -2639,12 +2579,9 @@ class StandTime:
 class StandTimes:
     """The wall time of each command of the job that stands robots in a
     simulation. A command's stand is cold when no command before it in the
-    job tried to stand one of its models in its engine: Waldo keeps the
-    files of each model it stood in its asset store on the job's sticky
-    disk, so the first stand of a model in a job fetches the files of the
-    model that no earlier run fetched. A command that fails records no
-    time, since its robot did not stand. The times are a report: nothing
-    fails on them."""
+    job tried to stand one of its models in its engine, and warm
+    otherwise. A command that fails records no time, since its robot did
+    not stand. The times are a report: nothing fails on them."""
 
     def __init__(self, clock):
         self.clock = clock

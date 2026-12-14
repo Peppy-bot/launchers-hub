@@ -10,10 +10,6 @@
 // the structural checks, and `peppy stack resolve` flattens it) but it is
 // not launched, and the reason below is quoted in the run summary.
 //
-// Nor does it launch a node of the private hub whose image holds its
-// source: this repository is public, so the log of its launch job is public,
-// and a pull request from a fork restores the disk its launches build on.
-//
 // When a new node needs hardware the runner lacks, add one entry naming the
 // node and what is missing. Entries are matched on the node names a
 // flattened launcher deploys, so they hold for every launcher, present or
@@ -54,17 +50,5 @@
   {
     node: "so101_leader",
     reason: "reads the real SO-101 leader arm over a USB serial bus (/dev/so101_leader); the runner has none",
-  },
-  {
-    node: "vlm_router_brain",
-    reason: "a node of the private hub whose image holds its source; the CI of private-nodes-hub builds it, and no runner of this public repository does",
-  },
-  {
-    node: "ai_brain_vla",
-    reason: "a node of the private hub whose image holds its source; the CI of private-nodes-hub builds it, and no runner of this public repository does",
-  },
-  {
-    node: "task_director",
-    reason: "a node of the private hub whose image holds its source; the CI of private-nodes-hub builds it, and no runner of this public repository does",
   },
 ]

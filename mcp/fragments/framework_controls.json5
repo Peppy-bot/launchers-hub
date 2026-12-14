@@ -21,10 +21,9 @@
 // fragment also deploys that endpoint.
 //
 // Every launcher with robots deploys it beside the robots' endpoint on port
-// 8900, on its robot_control option: simulation_mcp deploys that option and
-// gives the stack target its robot options, and physical,
-// openarm_simulation, so101_simulation and botshare_simulation serve it
-// with `--with robot_control` and leave the stack target vacant. The
+// 8900, on its robot_control option: physical, openarm_simulation,
+// so101_simulation and botshare_simulation serve it with `--with
+// robot_control` and leave the stack target vacant. The
 // instance declares no core_node, so it runs on the coordinator, the daemon
 // that adds and removes the copies and holds the halt, as an instance whose
 // daemon target changes the stack must. It reads wall time: it waits on the
@@ -40,9 +39,9 @@
           instance_id: "framework_controls_inst",
           // The derived node's only parameter: the port the server prefers
           // on 127.0.0.1, serving the exposure at
-          // /framework_controls/v1/mcp, beside the robots' endpoint on 8900
-          // and the simulated world's on 8902. A server that finds the port
-          // held takes another and announces it.
+          // /framework_controls/v1/mcp, beside the robots' endpoint on
+          // 8900. A server that finds the port held takes another and
+          // announces it.
           arguments: { port: 8903 },
           // The fleet listing and the halt: the members of robot_leases:v1
           // that the exposure selects as fleet.list and fleet.halt.

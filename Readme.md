@@ -130,15 +130,7 @@ that can start an OpenArm is refused when the shell holds neither set, or
 one of the two API variables without the other
 ([mcp/README.md](mcp/README.md)). Beside it runs the task director, which
 runs a task given in words on the robot with `ANTHROPIC_API_KEY`, or through
-the same API, and refuses each task with `GEMINI_API_KEY` alone. The task
-director's node is in the private node repository too, so an OpenArm of
-`simulation_mcp` has it by default and joins without it, with public nodes
-alone under MuJoCo or Isaac Sim, with the word `vlm_router_brain`
-(`--with mujoco,world_control=none,alpha.vlm_router_brain --join
-openarm_sim:alpha`, or `peppy stack join openarm_sim:bravo --with
-vlm_router_brain`) or, from an MCP client, the `stack.join` feature
-`router_brain`; such a launch adds `--no-prebuild`, as the launch otherwise
-builds the director for later joins. The router brain of a physical OpenArm
+the same API, and refuses each task with `GEMINI_API_KEY` alone. The router brain of a physical OpenArm
 runs on the same models and takes the same two sets, from the shell that
 joins the robot or from the shell that launched `physical`
 ([openarm/README.md](openarm/README.md#manipulation-workflows-on-a-physical-openarm-v2)).

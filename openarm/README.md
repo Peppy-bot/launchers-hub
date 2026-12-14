@@ -225,11 +225,7 @@ shell with `GEMINI_API_KEY` alone starts it with no model, unless that shell
 exports `ANTHROPIC_API_KEY` (or the API's pair) too. The
 node `task_director` is in the private node repository, as Waldo is: a
 launch that selects it needs access to that repository, and every other
-selection needs none of it. `simulation_mcp` selects it by default, so
-there a copy without that repository, under MuJoCo or Isaac Sim, joins with
-`--with vlm_router_brain` (`NAME.vlm_router_brain` at launch), or from an
-MCP client with the `stack.join` feature `router_brain`, and the launch adds
-`--no-prebuild`, which otherwise builds the director for later joins.
+selection needs none of it.
 `simulation_mcp` names the `any_of` `ANTHROPIC_API_KEY`, the API's two
 variables, `GEMINI_API_KEY` for it, so a launch with the brain's set alone is
 clean; `openarm_simulation` and `so101_simulation` give it the environment of

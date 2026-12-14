@@ -2616,13 +2616,11 @@ class CombinationsTests(unittest.TestCase):
         self.assertEqual({entry["option"]: entry["model"] for entry in scope["options"]},
                          {"openarm_sim": "openarm_v2", "so101_sim": "so101",
                           "botshare_sim": "botshare_base"})
-        # Every OpenArm has the brain its entry selects, which the line of
-        # its option says; its one feature keeps the router brain alone
-        # (test_an_mcp_client_joins_an_openarm_with_public_nodes_alone). The
-        # SO-101 and the base have no brain axis, and offer no feature.
-        self.assertEqual({entry["option"]: [feature["feature"] for feature in entry.get("features", [])]
-                          for entry in scope["options"]},
-                         {"openarm_sim": ["router_brain"], "so101_sim": [], "botshare_sim": []})
+        # No option offers a feature: every OpenArm has the brain its entry
+        # selects, which the line of its option says, and the SO-101 and the
+        # base have no brain axis.
+        self.assertEqual({entry["option"]: entry.get("features", []) for entry in scope["options"]},
+                         {"openarm_sim": [], "so101_sim": [], "botshare_sim": []})
         self.assertIn("a brain on a hosted model", scope["options"][0]["description"])
         entries = {entry["robot"]: entry for entry in document["deployments"] if "robot" in entry}
         for entry in scope["options"]:
@@ -2767,39 +2765,6 @@ class CombinationsTests(unittest.TestCase):
         # Without the router brain the director's rule refuses the join.
         rule, = [c for c in robot["constraints"] if c.get("when") == {"brain": "task_director"}]
         self.assertEqual(broken_constraints([robot], joined("openarm_v1,camera_rig=none")), [rule["reason"]])
-
-    def test_an_mcp_client_joins_an_openarm_with_public_nodes_alone(self):
-        root = Path(__file__).resolve().parents[2]
-        # simulation_mcp's OpenArm entry selects the task director, whose
-        # node is in the private node repository. The scope's feature
-        # router_brain selects the router brain in its place, so a client of
-        # a launch under a public engine adds an OpenArm that runs no node of
-        # that repository, and the joined copy breaks no rule of the robot.
-        document = combinations.load_json5(root / "mcp/simulation_mcp.json5", "simulation_mcp")
-        adjustment, = [a for a in document["adjustments"]
-                       if "set_daemon_scopes" in a and "framework_controls_inst" in a["target"]]
-        openarm, = [o for o in adjustment["set_daemon_scopes"]["stack"]["options"]
-                    if o["option"] == "openarm_sim"]
-        feature, = openarm["features"]
-        self.assertEqual((feature["feature"], feature["axis"], feature["option"]),
-                         ("router_brain", "brain", "vlm_router_brain"))
-        self.assertIn("without the private node repository", feature["description"])
-        entry, = [e for e in document["deployments"] if e.get("robot") == "openarm_sim"]
-        self.assertEqual(entry["with"]["brain"], "task_director")
-        robot = combinations.load_json5(root / "openarm/fragments/openarm_sim.json5", "openarm_sim")
-        joined = {**entry["with"], "model": "openarm_v2", feature["axis"]: feature["option"]}
-        self.assertEqual(broken_constraints([robot], joined), [])
-        # The brain option the feature selects deploys the router brain's
-        # fragment alone, and no fragment of it deploys the director's node.
-        brain, = [axis for axis in robot["components"] if axis["name"] == "brain"]
-        self.assertEqual(brain["options"][feature["option"]], "vlm_router_brain.json5")
-        fragment = combinations.load_json5(root / "openarm/fragments/vlm_router_brain.json5", "vlm_router_brain")
-        self.assertEqual([d for d in fragment["deployments"]
-                          if d.get("source", {}).get("name") == "task_director"], [])
-        # The command line's word is documented for the same join.
-        description = " ".join(document["description"])
-        self.assertIn("`stack join openarm_sim:bravo --with vlm_router_brain`", description)
-        self.assertIn("alpha.vlm_router_brain --join openarm_sim:alpha", description)
 
     def test_the_ker_is_offered_on_a_v2_alone(self):
         root = Path(__file__).resolve().parents[2]

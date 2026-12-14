@@ -68,7 +68,7 @@ Each endpoint comes from an axis of the file that owns what it publishes:
   listed when the join returns and gone when the remove returns. `--with robot_control=none` launches
   `simulation_mcp` without it, and a rig whose only consumer is the
   endpoint is refused wherever the endpoint is off, with its reason.
-- **The framework's endpoint** comes with the robots' endpoint, on the `robot_control` option of every launcher with robots ([fragments/framework_controls.json5](fragments/framework_controls.json5)), so `--with robot_control=none` switches both off on `simulation_mcp`. Its two targets, `stack` and `fleet`, are daemon targets: the peppy daemon that started the server serves them and no node implements them, so the server takes no link, and it runs on the coordinator. The fragment gives the `fleet` target its scope, `list` and `halt`, the members that `fleet.list` and `fleet.halt` call, so a client of every launcher with robots can halt the stack, and no MCP client clears a halt: the server serves no `fleet.clear_halt`, and the operator clears the halt with `peppy stack clear-halt`. `physical`, `openarm_simulation`, `so101_simulation` and `botshare_simulation` give the `stack` target the vacant scope, with the reason: their robots join from the command line, so their endpoint serves no `stack` tool. `simulation_mcp` gives the `stack` target its scope with a top-level `set_daemon_scopes` adjustment on `framework_controls_inst`: the robot options a client can add, `openarm_sim`, `so101_sim` and `botshare_sim`, each with its `model`, the model its robot initializer names (`openarm_v2`, `so101`, `botshare_base`), and with one line that says what the robot is and how it stands, and `max_copies`, the most robots of these options on the stack, four. With no feature a robot comes up as the entry of its option selects it, so every OpenArm has its brain and the task director ([The brain of each OpenArm](#the-brain-of-each-openarm)), which the line of `openarm_sim` says; its one feature, `router_brain` (axis `brain`, option `vlm_router_brain`), keeps the router brain alone, with no node of the private node repository. No description in the scope names a model id: only the `model` of an option does. The CI fails a scope whose `model` is not the model that a plain join of the option adds. Every robot it adds is listed on the robots' endpoint, so the framework's endpoint comes with that endpoint alone, under Waldo, MuJoCo and Isaac Sim alike, and needs no constraint.
+- **The framework's endpoint** comes with the robots' endpoint, on the `robot_control` option of every launcher with robots ([fragments/framework_controls.json5](fragments/framework_controls.json5)), so `--with robot_control=none` switches both off on `simulation_mcp`. Its two targets, `stack` and `fleet`, are daemon targets: the peppy daemon that started the server serves them and no node implements them, so the server takes no link, and it runs on the coordinator. The fragment gives the `fleet` target its scope, `list` and `halt`, the members that `fleet.list` and `fleet.halt` call, so a client of every launcher with robots can halt the stack, and no MCP client clears a halt: the server serves no `fleet.clear_halt`, and the operator clears the halt with `peppy stack clear-halt`. `physical`, `openarm_simulation`, `so101_simulation` and `botshare_simulation` give the `stack` target the vacant scope, with the reason: their robots join from the command line, so their endpoint serves no `stack` tool. `simulation_mcp` gives the `stack` target its scope with a top-level `set_daemon_scopes` adjustment on `framework_controls_inst`: the robot options a client can add, `openarm_sim`, `so101_sim` and `botshare_sim`, each with its `model`, the model its robot initializer names (`openarm_v2`, `so101`, `botshare_base`), and with one line that says what the robot is and how it stands, and `max_copies`, the most robots of these options on the stack, four. No option offers a feature: a robot comes up as the entry of its option selects it, so every OpenArm has its brain ([The brain of each OpenArm](#the-brain-of-each-openarm)), which the line of `openarm_sim` says. No description in the scope names a model id: only the `model` of an option does. The CI fails a scope whose `model` is not the model that a plain join of the option adds. Every robot it adds is listed on the robots' endpoint, so the framework's endpoint comes with that endpoint alone, under Waldo, MuJoCo and Isaac Sim alike, and needs no constraint.
 - **The simulated world's endpoint** is the `world_control` axis of
   `simulation_mcp` ([fragments/world_control.json5](fragments/world_control.json5)),
   deployed by the file, with a `none` option that switches it off. It binds
@@ -206,15 +206,7 @@ the router brain and, beside it, the
 given in words on the robot, through the brain's skills and the robot's own
 contracts, and is listed under the robot as `task_director`, which a
 workflow step calls through the workflow director. `--with
-vlm_router_brain` on a join keeps the router brain alone, and so does the
-feature `router_brain` of `stack.join`. The director's node is in the
-private node repository, as Waldo's is, so without that repository, under
-MuJoCo or Isaac Sim, an OpenArm joins with that word or that feature:
-`peppy stack launch simulation_mcp --no-prebuild --with
-mujoco,world_control=none,alpha.vlm_router_brain --join openarm_sim:alpha`,
-or `peppy stack join openarm_sim:bravo --with vlm_router_brain`.
-`--no-prebuild` keeps the launch from building the director for later
-joins.
+vlm_router_brain` on a join keeps the router brain alone.
 
 The director calls its models with `ANTHROPIC_API_KEY`, or through the
 OpenAI-compatible API below, and never with `GEMINI_API_KEY`. The launcher
@@ -326,8 +318,7 @@ endpoint, then stands it at a work surface on the simulated world's:
    with its `model`, of which
    `scene.preview_asset` on the simulated world's endpoint shows a picture
    as `robot/<model>`, the line of the scope that says what the robot is and
-   how it stands, and its `features`: `router_brain` on `openarm_sim`, none
-   on the others. It reports the
+   how it stands, and its `features`, none on any option. It reports the
    machines a robot can run on: `this_core_node`, the machine of this stack, and
    `core_nodes`, that machine and every live machine of the federation, read
    again on every call. It also reports the robots of these options on the
@@ -337,10 +328,8 @@ endpoint, then stands it at a work surface on the simulated world's:
    adds a robot, as `peppy stack join OPTION:NAME@CORE_NODE` does: the
    launcher's entry for the option gives it the rendered rig and, on an arm
    robot, no commander of its own, so the headset leads it, and an OpenArm
-   the router brain and the task director. Every field is required;
-   `features` is empty, or, for an OpenArm with the router brain alone and
-   no node of the private node repository, `router_brain` on
-   `this_core_node`. An OpenArm runs on `this_core_node` only: its brain
+   the router brain and the task director. Every field is required, and `features` is empty, since
+   no option offers one. An OpenArm runs on `this_core_node` only: its brain
    takes its variables from the launch, so the addition of an OpenArm on
    another machine is refused. Every `copies` item of `stack.list` is a
    `stack.join` input, and for a robot that `stack.join` added, that input
@@ -483,10 +472,9 @@ peppy stack join openarm_sim:hotel@cn-jetson-1 --with task_director@self        
 ```
 
 A machine is the core node name a daemon runs under, and `self` names the
-coordinator. The scope of the framework's endpoint offers no feature that
-places a brain on its own machine: `stack.join` adds an OpenArm with its
-router brain and task director, or with the feature `router_brain` its
-router brain alone, on `this_core_node`. `peppy stack list` prints each robot
+coordinator. The scope of the framework's endpoint offers no feature, so
+`stack.join` places no brain on its own machine: it adds an OpenArm with
+its router brain and task director on `this_core_node`. `peppy stack list` prints each robot
 with its machine and its selections, `brain=ai_brain_vla@cn-gpu-box` for a
 brain on another machine, in the words that `stack join` takes to add it
 again. A robot on another machine than the simulation's streams its

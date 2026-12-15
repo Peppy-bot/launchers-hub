@@ -25,11 +25,11 @@
       instances: [
         {
           instance_id: "left_arm_inst",
-          arguments: { arm_id: 0, can_interface: "left_arm", control_rate_hz: 100, state_rate_hz: 100 },
+          arguments: { arm_id: 0, can_interface: "left_arm", control_rate_hz: 100 },
         },
         {
           instance_id: "right_arm_inst",
-          arguments: { arm_id: 1, can_interface: "right_arm", control_rate_hz: 100, state_rate_hz: 100 },
+          arguments: { arm_id: 1, can_interface: "right_arm", control_rate_hz: 100 },
         },
       ],
     },
@@ -38,11 +38,11 @@
       instances: [
         {
           instance_id: "left_gripper_inst",
-          arguments: { gripper_id: 0, can_interface: "left_arm", control_rate_hz: 100, state_rate_hz: 100 },
+          arguments: { gripper_id: 0, can_interface: "left_arm", control_rate_hz: 100 },
         },
         {
           instance_id: "right_gripper_inst",
-          arguments: { gripper_id: 1, can_interface: "right_arm", control_rate_hz: 100, state_rate_hz: 100 },
+          arguments: { gripper_id: 1, can_interface: "right_arm", control_rate_hz: 100 },
         },
       ],
     },

@@ -27,7 +27,6 @@
             robot_id: "follower",
             // lerobot's validated teleop rate for this bus.
             control_rate_hz: 60,
-            state_rate_hz: 60,
           },
         },
       ],

@@ -24,7 +24,7 @@
             // Joint-led command pairings; the headset adjustment selects pose mode.
             upstream_mode: "joints",
             control_rate_hz: 100,
-            // Followers report at 60 to 100 Hz: 0.1 s is 5 to 9 missed states; raise it for a slower one.
+            // Followers report at 60 to 100 Hz: 0.1 s is 5 to 9 missed states.
             follower_stale_timeout_s: 0.1,
             d_stop_m: 0.005,
             d_safe_m: 0.02,

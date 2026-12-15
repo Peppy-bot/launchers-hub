@@ -19,7 +19,8 @@
 
   deployments: [
     // The four CAN drivers, a v2 rig on the host's left_arm and right_arm
-    // interfaces; a v1's are set below.
+    // interfaces; a v1's are set below. Each one's control_rate_hz is the
+    // backbone's, the rate the setpoints it follows are streamed at.
     {
       source: { name: "openarm_arm", tag: "v1" },
       instances: [

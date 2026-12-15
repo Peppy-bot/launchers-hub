@@ -9,6 +9,15 @@
 {
   peppy_schema: "launcher_fragment/v1",
 
+  variables: {
+    wrist_video: {
+      frame_rate: 15,
+      resolution: { width: 960, height: 600 },
+      camera_encoding: "yuyv",
+      topic_encoding: "rgb8",
+    },
+  },
+
   deployments: [
     {
       // Wrist cameras: Arducam B0495 modules capturing their only mode the
@@ -24,12 +33,7 @@
           instance_id: "wrist_left",
           arguments: {
             device_path: "/dev/openarm/left_wrist_cam",
-            video: {
-              frame_rate: 15,
-              resolution: { width: 960, height: 600 },
-              camera_encoding: "yuyv",
-              topic_encoding: "rgb8",
-            },
+            video: { $var: "wrist_video" },
           },
           links: {
             sensor_mounts: "init_inst",
@@ -39,12 +43,7 @@
           instance_id: "wrist_right",
           arguments: {
             device_path: "/dev/openarm/right_wrist_cam",
-            video: {
-              frame_rate: 15,
-              resolution: { width: 960, height: 600 },
-              camera_encoding: "yuyv",
-              topic_encoding: "rgb8",
-            },
+            video: { $var: "wrist_video" },
           },
           links: {
             sensor_mounts: "init_inst",

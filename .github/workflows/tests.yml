@@ -384,6 +384,9 @@ jobs:
       - name: Check the repository index and every selection it admits
         run: peppy repo index --check .
 
+      - name: Check the physical robots' shared control rates without starting them
+        run: python3 .github/scripts/check_control_rates.py
+
       # The daemon below builds nothing, but it runs the same pre-flight check
       # as any other and refuses to boot unless the apptainer install beside it
       # is ready for unprivileged use. The runner image restricts unprivileged

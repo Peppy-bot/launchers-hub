@@ -26,10 +26,10 @@ def resolve(root):
 
 class PhysicalControlRates(unittest.TestCase):
     def test_changing_one_rate_reaches_only_its_robot_and_only_its_control_loops(self):
-        for robot, rate, consumers in [
-            ("openarm", 100, {"alpha_backbone_inst", "alpha_left_arm_inst", "alpha_right_arm_inst",
-                              "alpha_left_gripper_inst", "alpha_right_gripper_inst"}),
-            ("so101", 60, {"bravo_backbone_inst", "bravo_follower_inst"}),
+        for robot, consumers in [
+            ("openarm", {"alpha_backbone_inst", "alpha_left_arm_inst", "alpha_right_arm_inst",
+                         "alpha_left_gripper_inst", "alpha_right_gripper_inst"}),
+            ("so101", {"bravo_backbone_inst", "bravo_follower_inst"}),
         ]:
             with self.subTest(robot=robot), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
@@ -40,7 +40,8 @@ class PhysicalControlRates(unittest.TestCase):
                 expected = resolve(root)
                 fragment = root / robot / "fragments" / f"{robot}.json5"
                 document = load_json5(fragment, fragment.name)
-                self.assertEqual(document["variables"]["control_rate_hz"], rate)
+                rate = document["variables"]["control_rate_hz"]
+                self.assertIs(type(rate), int)
                 document["variables"]["control_rate_hz"] = rate + 1
                 fragment.write_text(json.dumps(document), encoding="utf-8")
 

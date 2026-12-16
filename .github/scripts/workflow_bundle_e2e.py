@@ -189,7 +189,6 @@ def move_gripper_step(
         "args": {
             "gripper_name": "gripper",
             "opening": opening,
-            "max_effort": 0,
             "settle_timeout_s": 5,
         },
     }

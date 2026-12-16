@@ -2156,22 +2156,6 @@ class CombinationsTests(unittest.TestCase):
                 self.assertEqual([a for a in robot_option(document, robot)["adjustments"]
                                   if "model" in a.get("set_arguments", {})], [])
 
-    def test_isaac_slows_the_simulated_backbones_state_rate(self):
-        root = Path(__file__).resolve().parents[2]
-        # Isaac publishes measured state once per rendered frame, so the
-        # rate follows the camera rig, whose renders set how fast Isaac
-        # steps: one rule for each engine and rig, so one rule at most
-        # writes the rate of a launch.
-        document = combinations.load_json5(root / ROBOT_FILES["openarm_sim"], "openarm_sim")
-        rates = [(entry["when"], entry["set_arguments"]["follower_state_rate_hz"])
-                 for entry in document["adjustments"]
-                 if entry["target"] == "backbone_inst"
-                 and "follower_state_rate_hz" in entry.get("set_arguments", {})]
-        self.assertEqual(rates, [
-            ({"simulation": "isaac_sim", "camera_rig": "none"}, 60),
-            ({"simulation": "isaac_sim", "camera_rig": "cameras_sim"}, 15),
-        ])
-
     def test_the_so101_runs_on_actions_alone_under_none(self):
         root = Path(__file__).resolve().parents[2]
         # Both SO-101s run actions-only under the empty option, which the

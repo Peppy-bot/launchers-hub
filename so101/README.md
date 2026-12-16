@@ -228,7 +228,7 @@ follower applies no per-cycle clamp of its own: on silence it simply stops
 writing goals and the servo PID holds the last one. Setpoint consumers
 age-gate on the producer's wire timestamp, so a backlog replayed after a
 stall is dropped rather than executed. The leader has no engage button;
-staleness is the deadman, so unplugging it stops the leader's stream within
-`stale_timeout_s` (0.25 s by default) and the arm settles at its last
-governed target shortly after. Effort feedforward is rejected at both the
+staleness is the deadman. The leader publishes one setpoint per bus read, so
+unplugging it ends the stream at its last read, and the arm settles at its
+last governed target once the backbone has heard no setpoint for 0.25 s. Effort feedforward is rejected at both the
 backbone and the follower: the STS3215 is position-only hardware.

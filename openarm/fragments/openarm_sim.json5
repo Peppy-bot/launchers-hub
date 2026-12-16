@@ -24,8 +24,8 @@
             // Joint-led command pairings; the headset adjustment selects pose mode.
             upstream_mode: "joints",
             control_rate_hz: 100,
-            // Match the limbs' measured-state cadence.
-            follower_state_rate_hz: 100,
+            // Followers report at 60 to 100 Hz: 0.1 s is 5 to 9 missed states.
+            follower_stale_timeout_s: 0.1,
             d_stop_m: 0.005,
             d_safe_m: 0.02,
             // How far each measured joint may stand (rad) from a path move's
@@ -196,13 +196,6 @@
   ],
 
   adjustments: [
-    // Isaac without the camera rig delivers a state every 1/60 s.
-    { target: "backbone_inst", when: { simulation: "isaac_sim", camera_rig: "none" },
-      set_arguments: { follower_state_rate_hz: 60 } },
-    // Rendering the camera rig slows Isaac below real time, so its states
-    // come further apart on the wall clock.
-    { target: "backbone_inst", when: { simulation: "isaac_sim", camera_rig: "cameras_sim" },
-      set_arguments: { follower_state_rate_hz: 15 } },
     // The rendered rig's chest camera serves its geometry, so the workspace
     // answers check what it sees, whatever else the copy selects.
     { target: "backbone_inst", when: { camera_rig: "cameras_sim" },

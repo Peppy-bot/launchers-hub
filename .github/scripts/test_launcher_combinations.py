@@ -355,12 +355,14 @@ def adjustments_anywhere(document):
     return found
 
 
+def targets(adjustment):
+    target = adjustment["target"]
+    return [target] if isinstance(target, str) else target
+
+
 def director_contracts_set(document):
     """The contract lists that the adjustments of a launcher set on the
     workflow director, one per adjustment."""
-    def targets(adjustment):
-        target = adjustment["target"]
-        return [target] if isinstance(target, str) else target
     return [contracts_of(adjustment["set_arguments"]) for adjustment in adjustments_anywhere(document)
             if DIRECTOR in targets(adjustment) and "allowed_contracts" in adjustment.get("set_arguments", {})]
 
@@ -1124,11 +1126,12 @@ class CombinationsTests(unittest.TestCase):
                                 walk(part)
             walk(document)
             for adjustment in document.get("adjustments", []) or []:
-                self.assertIn(
-                    adjustment["target"], deployed,
-                    f"{path.relative_to(root)} adjusts `{adjustment['target']}`, which it does not deploy; "
-                    "the launcher writes what crosses out of a fragment, under the option that selects it",
-                )
+                for target in targets(adjustment):
+                    self.assertIn(
+                        target, deployed,
+                        f"{path.relative_to(root)} adjusts `{target}`, which it does not deploy. "
+                        "Write cross-fragment adjustments under the option that selects the fragment.",
+                    )
 
     def test_fragment_paths_follow_domain_layout_and_are_all_referenced(self):
         root = Path(__file__).resolve().parents[2]
@@ -2413,17 +2416,15 @@ class CombinationsTests(unittest.TestCase):
                 backbone = instance_of(robot, "backbone_inst")
                 self.assertEqual({limb: backbone["links"][limb] for limb in links}, links)
         physical = combinations.load_json5(root / ROBOT_FILES["openarm"], "openarm")
-        interfaces = {"left_arm_inst": "left_arm", "right_arm_inst": "right_arm",
-                      "left_gripper_inst": "left_arm", "right_gripper_inst": "right_arm"}
-        v1_interfaces = {"left_arm_inst": "can0", "right_arm_inst": "can1",
-                         "left_gripper_inst": "can0", "right_gripper_inst": "can1"}
-        for driver, interface in interfaces.items():
-            with self.subTest(driver=driver):
+        for side, v1_interface in [("left", "can0"), ("right", "can1")]:
+            drivers = [f"{side}_arm_inst", f"{side}_gripper_inst"]
+            variable = f"{side}_can_interface"
+            self.assertEqual(physical["variables"][variable], f"{side}_arm")
+            for driver in drivers:
                 arguments = instance_of(physical, driver)["arguments"]
-                self.assertEqual(arguments["can_interface"], interface)
-                self.assertIn({"target": driver, "when": {"model": "openarm_v1"},
-                               "set_arguments": {"can_interface": v1_interfaces[driver]}},
-                              physical["adjustments"])
+                self.assertEqual(arguments["can_interface"], {"$var": variable})
+            self.assertIn({"target": drivers, "when": {"model": "openarm_v1"},
+                           "set_arguments": {"can_interface": v1_interface}}, physical["adjustments"])
         # A simulation holds one slot per kind of limb, any number of pairs
         # on each: it tells a pair's robot by its copy and its limb by the
         # backbone link the pair comes from.
@@ -2477,8 +2478,11 @@ class CombinationsTests(unittest.TestCase):
                                  {"robot_identity", "transform_lookup", "arm", "gripper", "leader_arm", "leader_gripper",
                                   "leader_pose"})
                 self.assertEqual(instance["links"]["robot_identity"], "init_inst")
-        self.assertEqual(instance_of(simulated, "backbone_inst")["arguments"],
-                         instance_of(real, "backbone_inst")["arguments"])
+        control = instance_of(simulated, "backbone_inst")["arguments"]
+        rate = "control_rate_hz"
+        self.assertEqual(real["variables"][rate], control[rate])
+        self.assertEqual(instance_of(real, "follower_inst")["arguments"][rate], {"$var": rate})
+        self.assertEqual(instance_of(real, "backbone_inst")["arguments"], {**control, rate: {"$var": rate}})
         # The follower is the real robot's alone: the engine plays the
         # follower role toward a simulated robot's backbone.
         self.assertCountEqual(

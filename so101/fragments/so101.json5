@@ -15,6 +15,9 @@
 {
   peppy_schema: "launcher_fragment/v1",
 
+  // The backbone and follower share the validated teleop rate for this bus.
+  variables: { control_rate_hz: 60 },
+
   deployments: [
     {
       source: { name: "so101_follower", tag: "v1" },
@@ -25,8 +28,7 @@
             device_path: "/dev/so101_follower",
             calibration_dir: "/var/lib/so101/calibration",
             robot_id: "follower",
-            // lerobot's validated teleop rate for this bus.
-            control_rate_hz: 60,
+            control_rate_hz: { $var: "control_rate_hz" },
           },
         },
       ],
@@ -59,7 +61,7 @@
             // Joint-led by default: the leader_arm pairing is the followed
             // upstream command (the headset adjustment below selects "pose").
             upstream_mode: "joints",
-            control_rate_hz: 60,
+            control_rate_hz: { $var: "control_rate_hz" },
             // Followers report at 60 to 100 Hz: 0.1 s is 5 to 9 missed states.
             follower_stale_timeout_s: 0.1,
             // The stream's end-effector speed cap. Generous for teleop feel;

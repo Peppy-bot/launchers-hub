@@ -210,6 +210,7 @@
             // to the base, which the adjustments below bind by the robot's rig
             // axes.
             sensor_mounts: "init_inst",
+            sensor_streams: { vacant: "the depth cameras run at their own rate" },
             // The publishers of odom's tree, the initializer and the
             // backbone: the tree places each goal at its timestamp and each
             // reading by the frame its header names at its time. The

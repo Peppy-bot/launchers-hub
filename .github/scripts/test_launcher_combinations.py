@@ -70,22 +70,22 @@ def needing(answer, *variables):
     needs each of `variables` from the shell that launches."""
     return reporting(answer, *(
         f"launch variables: the launch needs `{variable}` from the shell that launches: "
-        "`bridge_inst` takes it from the launch, and the launch starts it"
+        "`bridge_inst` requires it, and the launch starts it"
         for variable in variables
     ))
 
 
-#: A report line of `stack resolve` for an `any_of` of two sets: the two
-#: variables of an API, else one key.
-ANY_OF_NEED = (
-    "launch variables: the launch needs one set of `SERVICE_API_BASE` and "
-    "`SERVICE_API_KEY`, or of `FALLBACK_API_KEY`, from the shell that launches: "
-    "`bridge_inst` of option `openarm_sim` takes the first complete set from the launch, and "
-    "stack.join through `framework_controls_inst` can add a copy of `openarm_sim`"
-)
-
-#: The sets of that `any_of`, as a resolution holds them.
-ANY_OF = (("SERVICE_API_BASE", "SERVICE_API_KEY"), ("FALLBACK_API_KEY",))
+def taking(answer, *variables):
+    """`answer` with the report lines of `stack resolve` that say the launch
+    takes each of `variables` from the shell that launches when that shell
+    holds it."""
+    return reporting(answer, *(
+        f"launch variables: the launch takes `{variable}` from the shell that launches when "
+        "that shell holds it: `bridge_inst` of option `openarm_sim` takes it when the launch "
+        "holds it, and stack.join through `framework_controls_inst` can add a copy of "
+        "`openarm_sim`"
+        for variable in variables
+    ))
 
 
 def simulation_axis(*simulations):
@@ -337,6 +337,15 @@ def robot_file_guards(robot_path):
         for part in combinations.fragment_parts(spec, robot_path) if isinstance(part, str)
     ]
     return [(where, guard) for where, document in files for guard in guards_of(document)]
+
+
+#: The launch variables that each fragment of the recorder names for
+#: recorder_inst, each as optional: the standard AWS variables of the bucket
+#: that its s3_uri mirrors to.
+RECORDER_VARIABLES = {"optional": [
+    "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN",
+    "AWS_ENDPOINT_URL", "AWS_ENDPOINT_URL_S3", "AWS_DEFAULT_REGION",
+]}
 
 
 def instance_of(document, instance_id):
@@ -743,55 +752,36 @@ class OptionShapeTests(unittest.TestCase):
         ]}
         self.assertEqual(self.parts(spec), ["fragments/a.json5"])
 
-    def test_the_launch_variables_of_a_target_are_an_operation_an_empty_list_included(self):
-        # An empty list takes every launch variable from the target, so peppy
-        # counts it as an operation.
-        for variables in (["FALLBACK_API_KEY"], ["FALLBACK_API_KEY", "TELEMETRY_API_KEY"], []):
-            with self.subTest(variables=variables):
-                spec = {"fragments": ["fragments/a.json5"], "adjustments": [
-                    {"target": "bridge_inst", "set_env_from_launch": variables}]}
-                self.assertEqual(self.parts(spec), ["fragments/a.json5"])
-
-    def test_launch_variables_are_a_list_of_distinct_names(self):
-        for variables, refusal in (
-            ("FALLBACK_API_KEY", "writes `set_env_from_launch` as a list of variable names"),
-            ([""], "writes `set_env_from_launch` as a list of variable names"),
-            ([7], "writes `set_env_from_launch` as a list of variable names"),
-            (["FALLBACK_API_KEY", "FALLBACK_API_KEY"], "names one launch variable twice"),
-        ):
-            with self.subTest(variables=variables):
-                spec = {"fragments": ["fragments/a.json5"], "adjustments": [
-                    {"target": "bridge_inst", "set_env_from_launch": variables}]}
-                with self.assertRaises(combinations.Json5Error) as raised:
-                    self.parts(spec)
-                self.assertIn(refusal, str(raised.exception))
-
-    def test_an_any_of_of_launch_variables_is_an_operation(self):
-        # As peppy reads it: an object whose one key `any_of` holds two lists
-        # of names or more, each name in one list only.
+    def test_the_launch_variables_of_a_target_are_an_operation_an_empty_object_included(self):
+        # As peppy reads it: an object of two lists of names, either of which
+        # can be left out. An object that names no variable takes every
+        # launch variable from the target, so peppy counts it as an
+        # operation.
         for variables in (
-            {"any_of": [["SERVICE_API_BASE", "SERVICE_API_KEY"], ["FALLBACK_API_KEY"]]},
-            {"any_of": [["TOOL_KEY", "A_KEY"], ["B_KEY"], ["C_KEY", "D_KEY"]]},
+            {"required": ["CAMERA_SERIAL"]},
+            {"optional": ["FALLBACK_API_KEY", "TELEMETRY_API_KEY"]},
+            {"required": ["CAMERA_SERIAL"], "optional": ["UPLOAD_URL", "UPLOAD_TOKEN"]},
+            {"required": [], "optional": []},
+            {},
         ):
             with self.subTest(variables=variables):
                 spec = {"fragments": ["fragments/a.json5"], "adjustments": [
                     {"target": "bridge_inst", "set_env_from_launch": variables}]}
                 self.assertEqual(self.parts(spec), ["fragments/a.json5"])
 
-    def test_an_any_of_is_two_lists_of_distinct_names_or_more(self):
-        shape = "as `{ any_of: [...] }` of two lists of them or more"
+    def test_launch_variables_are_two_lists_of_distinct_names(self):
+        shape = "as an object of two lists of variable names, `{ required: [...], optional: [...] }`"
         for variables, refusal in (
-            ({"any_of": [["A_KEY"]]}, shape),
-            ({"any_of": []}, shape),
-            ({"any_of": [["A_KEY"], []]}, shape),
-            ({"any_of": "A_KEY"}, shape),
-            ({"any_of": [["A_KEY"], ["B_KEY"]], "all": ["C_KEY"]}, shape),
-            ({}, shape),
-            ({"any_of": [["A_KEY"], [""]]}, "writes `set_env_from_launch` as a list of variable names"),
-            ({"any_of": [["A_KEY", "A_KEY"], ["B_KEY"]]}, "names one launch variable twice"),
-            ({"any_of": [["A_KEY"], ["A_KEY"]]}, "names one launch variable in two sets"),
-            ({"any_of": [["A_KEY"], ["B_KEY", "A_KEY"]]}, "names one launch variable in two sets"),
-            ({"any_of": [["A_KEY", "B_KEY"], ["C_KEY", "B_KEY"]]}, "names one launch variable in two sets"),
+            (["FALLBACK_API_KEY"], shape),
+            ("FALLBACK_API_KEY", shape),
+            ({"optional": [["A_KEY"], ["B_KEY"]]}, shape),
+            ({"required": ["A_KEY"], "all": ["B_KEY"]}, shape),
+            ({"required": "A_KEY"}, shape),
+            ({"optional": [""]}, shape),
+            ({"optional": [7]}, shape),
+            ({"required": ["A_KEY", "A_KEY"]}, "names one launch variable twice"),
+            ({"optional": ["A_KEY", "B_KEY", "A_KEY"]}, "names one launch variable twice"),
+            ({"required": ["A_KEY"], "optional": ["B_KEY", "A_KEY"]}, "names one launch variable twice"),
         ):
             with self.subTest(variables=variables):
                 spec = {"fragments": ["fragments/a.json5"], "adjustments": [
@@ -1176,8 +1166,9 @@ class CombinationsTests(unittest.TestCase):
         for path, fps in [("openarm/fragments/lerobot_recorder.json5", 15),
                           ("so101/fragments/lerobot_recorder.json5", 30)]:
             with self.subTest(path=path):
-                recorder = combinations.load_json5(root / path, path)
-                self.assertEqual(instance_of(recorder, "recorder_inst")["arguments"], {"fps": fps})
+                recorder = instance_of(combinations.load_json5(root / path, path), "recorder_inst")
+                self.assertEqual(recorder["arguments"], {"fps": fps})
+                self.assertEqual(recorder["env_from_launch"], RECORDER_VARIABLES)
         document = combinations.load_json5(
             root / "teleop/fragments/xr_commander.json5", "xr_commander")
         self.assertEqual(instance_of(document, HEADSET)["arguments"],
@@ -3829,102 +3820,103 @@ class PullRequestTests(unittest.TestCase):
 
 
 class LaunchVariableTests(unittest.TestCase):
-    """The launch variables a resolve names: every join of a launcher that
-    needs any runs without them, and one launch of the launcher runs without
+    """The launch variables a resolve names: a launch holds a placeholder
+    for each one it needs, every join of a launcher that names any runs
+    without them, and one launch of a launcher that needs any runs without
     them and must be refused."""
 
-    def test_a_resolve_names_each_launch_variable_the_launch_needs_once(self):
+    def test_a_resolve_names_each_launch_variable_once_as_needed_or_as_taken(self):
         candidate = combinations.Candidate("sim", "sim.json5", "", "", "", False)
         answer = reporting(
             resolved_plan("testbed:v1"),
-            "launch variables: the launch needs `TELEMETRY_API_KEY` from the shell that launches: "
-            "`bridge_inst` takes it from the launch, and the launch starts it",
-            "launch variables: the launch needs `FALLBACK_API_KEY` from the shell that launches: "
-            "`bridge_inst` of option `openarm_sim` takes it from the launch, and stack.join through "
-            "`framework_controls_inst` can add a copy of `openarm_sim`",
-            # A placement line names a variable the launch needs too, and
-            # adds none.
-            "launch variables: `alpha_bridge_inst` takes `FALLBACK_API_KEY` from the launch and a word "
-            "places it on `cn-peer`, so the launch refuses it unless `cn-peer` is the coordinator",
-        )
-        resolution = combinations.resolution_of(candidate, answer, {})
-        self.assertIs(resolution.verdict, combinations.Verdict.LAUNCH)
-        self.assertEqual(resolution.launch_variables, ("FALLBACK_API_KEY", "TELEMETRY_API_KEY"))
-
-    def test_a_resolve_names_each_name_of_each_set_of_an_any_of(self):
-        # The line of an `any_of` names every set; the launch needs one of them,
-        # so the launch that runs without its launch variables runs without
-        # every name, and its refusal names each one.
-        candidate = combinations.Candidate("sim", "sim.json5", "", "", "", False)
-        answer = reporting(
-            resolved_plan("testbed:v1"),
-            "launch variables: the launch needs one set of `SERVICE_API_BASE` and "
-            "`SERVICE_API_KEY`, or of `FALLBACK_API_KEY`, from the shell that launches: "
-            "`bridge_inst` of option `openarm_sim` takes the first complete set from the launch, and "
-            "stack.join through `framework_controls_inst` can add a copy of `openarm_sim`",
             "launch variables: the launch needs `TOOL_KEY` from the shell that launches: "
-            "`tool_inst` takes it from the launch, and the launch starts it",
-            # A placement line of an `any_of` adds no name.
-            "launch variables: `alpha_bridge_inst` takes one set of `A_KEY`, or of `B_KEY` from the "
-            "launch and a word places it on `cn-peer`, so the launch refuses it unless `cn-peer` is "
-            "the coordinator",
+            "`tool_inst` requires it, and the launch starts it",
+            "launch variables: the launch needs `CAMERA_SERIAL` from the shell that launches: "
+            "`camera_inst` of option `openarm_sim` requires it, and stack.join through "
+            "`framework_controls_inst` can add a copy of `openarm_sim`",
+            "launch variables: the launch takes `TELEMETRY_API_KEY` from the shell that launches "
+            "when that shell holds it: `bridge_inst` takes it when the launch holds it, and the "
+            "launch starts it",
+            "launch variables: the launch takes `FALLBACK_API_KEY` from the shell that launches "
+            "when that shell holds it: `bridge_inst` of option `openarm_sim` takes it when the "
+            "launch holds it, and stack.join through `framework_controls_inst` or "
+            "`sim_harness_inst` can add a copy of `openarm_sim`",
+            # A placement line names the variables of an instance too, and
+            # adds none, whether the instance requires one or not.
+            "launch variables: `alpha_bridge_inst` takes `FALLBACK_API_KEY`, `OTHER_KEY` from the "
+            "launch as optional and a word places it on `cn-peer`, so it gets no launch variable "
+            "unless `cn-peer` is the coordinator; a launch variable reaches an instance on the "
+            "coordinator only",
+            "launch variables: `camera_inst` requires `CAMERA_SERIAL`, `PEER_KEY` from the launch "
+            "and runs on core node link `camera_host`, so the launch refuses it unless `--place "
+            "camera_host@self` or `--local` puts that link on the coordinator; an instance that "
+            "requires a launch variable runs on the coordinator only",
         )
         resolution = combinations.resolution_of(candidate, answer, {})
         self.assertIs(resolution.verdict, combinations.Verdict.LAUNCH)
+        self.assertEqual(resolution.required_variables, ("CAMERA_SERIAL", "TOOL_KEY"))
+        self.assertEqual(resolution.optional_variables, ("FALLBACK_API_KEY", "TELEMETRY_API_KEY"))
         self.assertEqual(
             resolution.launch_variables,
-            ("FALLBACK_API_KEY", "SERVICE_API_BASE", "SERVICE_API_KEY", "TOOL_KEY"),
-        )
-        # The resolution keeps the sets of the `any_of`, in order.
-        self.assertEqual(resolution.any_ofs, (ANY_OF,))
+            ("CAMERA_SERIAL", "FALLBACK_API_KEY", "TELEMETRY_API_KEY", "TOOL_KEY"))
 
-    def test_a_launcher_with_an_any_of_plans_a_launch_through_its_first_set_and_one_holding_it_in_part(self):
-        # The bare launch and the plain join need the `any_of` of the bridge.
-        # The first planned launch holds the first set, the API's two
-        # variables, so the bridge comes up through the API once; the other
-        # takes the key of the job's environment. Beside the launch without
-        # every variable, one launch holds the API's first variable and the
-        # key, without the API's second variable, and must be refused.
+    def test_a_variable_that_one_instance_requires_and_another_takes_is_named_once(self):
+        candidate = combinations.Candidate("sim", "sim.json5", "", "", "", False)
+        answer = taking(needing(resolved_plan("testbed:v1"), "SERVICE_API_KEY"), "SERVICE_API_KEY")
+        resolution = combinations.resolution_of(candidate, answer, {})
+        self.assertEqual(resolution.required_variables, ("SERVICE_API_KEY",))
+        self.assertEqual(resolution.optional_variables, ("SERVICE_API_KEY",))
+        self.assertEqual(resolution.launch_variables, ("SERVICE_API_KEY",))
+
+    def test_a_launch_holds_a_placeholder_for_each_variable_it_needs_and_for_no_other(self):
+        # The bare launch and the plain join need the camera's serial, and
+        # take the keys of the bridge when the shell holds them. Each planned
+        # launch holds a placeholder for the serial it needs and for no key,
+        # and its join runs without every variable of the launcher. The
+        # launch without the serial must be refused; the keys make no
+        # refused launch.
         answers = {
-            ("fleet.json5", "", "", ""): reporting(resolved_plan("sim_mujoco:v1"), ANY_OF_NEED),
+            ("fleet.json5", "", "", ""):
+                taking(needing(resolved_plan("sim_mujoco:v1"), "CAMERA_SERIAL"), "FALLBACK_API_KEY"),
             ("fleet.json5", "", "openarm_v2", ""):
-                reporting(resolved_plan("sim_mujoco:v1", "bridge:v1"), ANY_OF_NEED),
+                taking(needing(resolved_plan("sim_mujoco:v1", "bridge:v1"), "CAMERA_SERIAL"),
+                       "FALLBACK_API_KEY", "TELEMETRY_API_KEY"),
             ("fleet.json5", "", "openarm_v2", "recorder=lerobot_recorder"):
-                reporting(resolved_plan("sim_mujoco:v1", "bridge:v1", "lerobot_recorder:v1"), ANY_OF_NEED),
+                taking(resolved_plan("sim_mujoco:v1", "bridge:v1", "lerobot_recorder:v1"), "FALLBACK_API_KEY"),
         }
-        every_name = ["FALLBACK_API_KEY", "SERVICE_API_BASE", "SERVICE_API_KEY"]
+        every_name = ["CAMERA_SERIAL", "FALLBACK_API_KEY", "TELEMETRY_API_KEY"]
         with planned_whole({"fleet": fleet_launcher()}, answers) as (_, plan, summary, _outputs):
             self.assertEqual(
                 [(launch.label, launch.given, launch.launch_variables) for launch in plan.launches], [
-                    ("fleet + join openarm_v2",
-                     ["SERVICE_API_BASE", "SERVICE_API_KEY"], every_name),
+                    ("fleet + join openarm_v2", ["CAMERA_SERIAL"], every_name),
                     ("fleet + join openarm_v2 (recorder=lerobot_recorder)", [], every_name),
                 ])
-            self.assertEqual(plan.refused, [
-                combinations.RefusedLaunch(
-                    "fleet without " + ", ".join(every_name), "fleet", "", False, [], every_name),
-                combinations.RefusedLaunch(
-                    "fleet with FALLBACK_API_KEY, SERVICE_API_BASE, without "
-                    "SERVICE_API_KEY",
-                    "fleet", "", False, [], ["SERVICE_API_KEY"],
-                    ["FALLBACK_API_KEY", "SERVICE_API_BASE"], True),
-            ])
-            self.assertIn("### 🔑 Launches without their launch variables (2)", summary)
-            self.assertIn(
-                "- fleet with FALLBACK_API_KEY, SERVICE_API_BASE, without "
-                "SERVICE_API_KEY\n", summary)
+            self.assertEqual(plan.refused, [combinations.RefusedLaunch(
+                "fleet without CAMERA_SERIAL", "fleet", "", False, [], ["CAMERA_SERIAL"])])
+            self.assertIn("### 🔑 Launches without their launch variables (1)", summary)
+            self.assertIn("- fleet without CAMERA_SERIAL\n", summary)
 
-    def test_an_any_of_of_sets_of_one_variable_plans_no_launch_holding_a_set_in_part(self):
-        candidate = combinations.Candidate("sim", "sim.json5", "", "", "", False)
-        resolution = combinations.resolution_of(candidate, reporting(
-            resolved_plan("testbed:v1"),
-            "launch variables: the launch needs one set of `A_KEY`, or of `B_KEY`, from the shell "
-            "that launches: `bridge_inst` takes the first complete set from the launch, and the "
-            "launch starts it",
-        ), {})
-        self.assertEqual(resolution.any_ofs, ((("A_KEY",), ("B_KEY",)),))
-        self.assertIsNone(combinations.RefusedLaunch.holding_a_set_in_part(candidate, resolution))
-        self.assertEqual(combinations.first_sets(resolution), ["A_KEY"])
+    def test_a_launcher_whose_launches_take_variables_and_need_none_has_no_refused_launch(self):
+        # No launch is refused for a variable that it takes when the shell
+        # holds it, so no launch runs without one. Each join runs without
+        # the variables of the launcher all the same.
+        answers = {
+            ("fleet.json5", "", "", ""): taking(resolved_plan("sim_mujoco:v1"), "FALLBACK_API_KEY"),
+            ("fleet.json5", "", "openarm_v2", ""):
+                taking(resolved_plan("sim_mujoco:v1", "bridge:v1"), "FALLBACK_API_KEY", "TELEMETRY_API_KEY"),
+            ("fleet.json5", "", "openarm_v2", "recorder=lerobot_recorder"):
+                taking(resolved_plan("sim_mujoco:v1", "bridge:v1", "lerobot_recorder:v1"), "FALLBACK_API_KEY"),
+        }
+        every_name = ["FALLBACK_API_KEY", "TELEMETRY_API_KEY"]
+        with planned_whole({"fleet": fleet_launcher()}, answers) as (_, plan, summary, outputs):
+            self.assertEqual(
+                [(launch.label, launch.given, launch.launch_variables) for launch in plan.launches], [
+                    ("fleet + join openarm_v2", [], every_name),
+                    ("fleet + join openarm_v2 (recorder=lerobot_recorder)", [], every_name),
+                ])
+            self.assertEqual(plan.refused, [])
+            self.assertNotIn("Launches without their launch variables", summary)
+            self.assertEqual(outputs, "launches=true\nshards=[0]\n")
 
     def test_every_launch_of_a_launcher_with_launch_variables_joins_without_them(self):
         # The bare launch needs the key for the robots a scope can add, and
@@ -3943,6 +3935,13 @@ class LaunchVariableTests(unittest.TestCase):
             self.assertEqual({launch.label: launch.launch_variables for launch in plan.launches}, {
                 "fleet + join openarm_v2": ["FALLBACK_API_KEY"],
                 "fleet + join openarm_v2 (recorder=lerobot_recorder)": ["FALLBACK_API_KEY"],
+                "sim": [],
+            })
+            # A launch holds a placeholder for what its own combination
+            # needs: the join with words needs none.
+            self.assertEqual({launch.label: launch.given for launch in plan.launches}, {
+                "fleet + join openarm_v2": ["FALLBACK_API_KEY"],
+                "fleet + join openarm_v2 (recorder=lerobot_recorder)": [],
                 "sim": [],
             })
             # The bare launch is not planned, its instances run in the
@@ -3973,24 +3972,23 @@ class LaunchVariableTests(unittest.TestCase):
 
     def test_a_launcher_whose_skipped_joins_alone_need_launch_variables_has_no_refused_launch(self):
         # The launch of the file starts no bridge and needs no variable. Each
-        # join starts a bridge, which needs a set, beside a camera the runner
+        # join starts a bridge, which needs a key, beside a camera the runner
         # lacks, so each is skipped. No combination that the runner launches
-        # needs a variable, so no launch runs without them: physical is such
-        # a launcher. Its one launch carries the variables of the launcher,
-        # and holds none of them itself.
-        every_name = ["FALLBACK_API_KEY", "SERVICE_API_BASE", "SERVICE_API_KEY"]
+        # needs a variable, so no launch runs without them. Its one launch
+        # carries the variables of the launcher, and holds a placeholder for
+        # none of them.
         answers = {
             ("fleet.json5", "", "", ""): resolved_plan("sim_mujoco:v1"),
             ("fleet.json5", "", "openarm_v2", ""):
-                reporting(resolved_plan("sim_mujoco:v1", "bridge:v1", "zed_camera:v1"), ANY_OF_NEED),
+                needing(resolved_plan("sim_mujoco:v1", "bridge:v1", "zed_camera:v1"), "FALLBACK_API_KEY"),
             ("fleet.json5", "", "openarm_v2", "recorder=lerobot_recorder"):
-                reporting(resolved_plan("sim_mujoco:v1", "bridge:v1", "zed_camera:v1", "lerobot_recorder:v1"),
-                          ANY_OF_NEED),
+                taking(needing(resolved_plan("sim_mujoco:v1", "bridge:v1", "zed_camera:v1", "lerobot_recorder:v1"),
+                               "FALLBACK_API_KEY"), "TELEMETRY_API_KEY"),
         }
         with planned_whole({"fleet": fleet_launcher()}, answers) as (_, plan, summary, outputs):
             self.assertEqual(
                 [(launch.label, launch.given, launch.launch_variables) for launch in plan.launches],
-                [("fleet", [], every_name)])
+                [("fleet", [], ["FALLBACK_API_KEY", "TELEMETRY_API_KEY"])])
             self.assertEqual(plan.refused, [])
             self.assertNotIn("Launches without their launch variables", summary)
             self.assertEqual(outputs, "launches=true\nshards=[0]\n")
@@ -4010,13 +4008,15 @@ class LaunchVariableTests(unittest.TestCase):
             self.assertEqual(outputs, "launches=false\nshards=[]\n")
 
 
-#: What `peppy stack launch` of a launcher whose bridge takes
-#: FALLBACK_API_KEY prints on stdout when the launch environment does not
-#: hold the key.
+#: What `peppy stack launch` of a launcher whose bridge requires
+#: FALLBACK_API_KEY prints on stdout when the launch environment does not hold
+#: the key.
 LAUNCH_REFUSAL = (
     "[ERROR] Error: Launch failed (rejected): the launch needs `FALLBACK_API_KEY`, and the launch "
-    "environment does not hold it: `bridge_inst` of option `openarm_sim` takes it from the launch, "
-    "and stack.join through `framework_controls_inst` can add a copy of `openarm_sim`\n"
+    "environment does not hold it, or holds it empty or with characters that a node cannot "
+    "receive: `bridge_inst` of option `openarm_sim` requires it, and stack.join through "
+    "`framework_controls_inst` can add a copy of `openarm_sim`. Export `FALLBACK_API_KEY` in the "
+    "shell that launches\n"
 )
 
 
@@ -4095,13 +4095,10 @@ def a_launch(launcher="fleet", words="", join_option="", join_words="", local=Fa
     )
 
 
-def a_refused_launch(launcher="station", words="", launch_joins=(), variables=("FALLBACK_API_KEY",),
-                     given=()):
+def a_refused_launch(launcher="station", words="", launch_joins=(), variables=("FALLBACK_API_KEY",)):
     label = combinations.combination_label(launcher, words, "", "", False, launch_joins)
-    with_given = f" with {', '.join(given)}," if given else ""
     return combinations.RefusedLaunch(
-        f"{label}{with_given} without {', '.join(variables)}", launcher, words, False, list(launch_joins),
-        list(variables), list(given), bool(given),
+        f"{label} without {', '.join(variables)}", launcher, words, False, list(launch_joins), list(variables),
     )
 
 
@@ -4259,68 +4256,40 @@ class LaunchTests(unittest.TestCase):
         # The job's log holds what peppy said.
         self.assertIn(LAUNCH_REFUSAL, log)
 
-    def test_a_launch_through_the_first_set_holds_it_and_its_join_takes_the_kept_values(self):
+    def test_a_launch_holds_what_it_needs_and_its_join_takes_the_kept_values(self):
         peppy = FakePeppy()
-        api = ["SERVICE_API_BASE", "SERVICE_API_KEY"]
-        every_name = ["FALLBACK_API_KEY", *api]
-        outcomes, log = launched(
-            [a_launch(join_option="openarm_v2", launch_variables=every_name, given=api)], peppy)
+        every_name = ["CAMERA_SERIAL", "FALLBACK_API_KEY"]
+        outcomes, _ = launched(
+            [a_launch(join_option="openarm_v2", launch_variables=every_name, given=["CAMERA_SERIAL"])], peppy)
         self.assertEqual([outcome.status for outcome in outcomes], [combinations.Status.PASSED])
         self.assertEqual(
             [(argv[2], without, given) for argv, without, given in zip(peppy.commands, peppy.without, peppy.given)
              if without or given],
-            [("launch", (), tuple(api)), ("join", tuple(every_name), ())])
+            [("launch", (), ("CAMERA_SERIAL",)), ("join", tuple(every_name), ())])
 
-    def test_run_peppy_gives_the_given_value_and_takes_out_the_variables_it_runs_without(self):
+    def test_run_peppy_gives_a_placeholder_for_each_given_variable_the_job_does_not_hold(self):
         seen = {}
 
         def run(argv, text, stdout, env):
             seen.update(env)
             return completed()
 
+        environment = {"FALLBACK_API_KEY": "job-value", "HELD_KEY": "job-held", "EMPTY_KEY": "", "KEPT": "kept"}
         with patch.object(combinations.subprocess, "run", run), \
-                patch.dict(combinations.os.environ, {"FALLBACK_API_KEY": "job-value", "KEPT": "kept"}), \
+                patch.dict(combinations.os.environ, environment), \
                 contextlib.redirect_stdout(io.StringIO()) as log:
             combinations.run_peppy(
                 ["peppy", "stack", "launch", "fleet"], without=("FALLBACK_API_KEY",),
-                given=("SERVICE_API_BASE",))
+                given=("CAMERA_SERIAL", "HELD_KEY", "EMPTY_KEY"))
         self.assertNotIn("FALLBACK_API_KEY", seen)
-        self.assertEqual(seen["SERVICE_API_BASE"], combinations.GIVEN_VALUE)
+        self.assertEqual(seen["CAMERA_SERIAL"], combinations.GIVEN_VALUE)
+        self.assertEqual(seen["EMPTY_KEY"], combinations.GIVEN_VALUE)
+        self.assertEqual(seen["HELD_KEY"], "job-held")
         self.assertEqual(seen["KEPT"], "kept")
         self.assertIn(
-            "$ peppy stack launch fleet  # with SERVICE_API_BASE; without FALLBACK_API_KEY",
+            "$ peppy stack launch fleet  # with a placeholder for CAMERA_SERIAL, EMPTY_KEY; "
+            "without FALLBACK_API_KEY",
             log.getvalue())
-
-    def test_a_launch_holding_a_set_in_part_is_refused_saying_so(self):
-        refusal = (
-            "[ERROR] Error: Launch failed (rejected): the launch needs one set of "
-            "`SERVICE_API_BASE` and `SERVICE_API_KEY`, or of `FALLBACK_API_KEY`, and "
-            "the launch environment holds the set of `SERVICE_API_BASE` and "
-            "`SERVICE_API_KEY` in part, as it does not hold `SERVICE_API_KEY`\n"
-        )
-        in_part = a_refused_launch(
-            variables=("SERVICE_API_KEY",),
-            given=("FALLBACK_API_KEY", "SERVICE_API_BASE"),
-        )
-        peppy = FakePeppy(refusal=refusal)
-        outcomes, _ = launched([in_part], peppy)
-        self.assertEqual([outcome.status for outcome in outcomes], [combinations.Status.REFUSED])
-        self.assertIn(
-            (("SERVICE_API_KEY",), ("FALLBACK_API_KEY", "SERVICE_API_BASE")),
-            list(zip(peppy.without, peppy.given)))
-
-        # A refusal for another reason, one that names the variable and no
-        # set held in part, fails the launch.
-        outcomes, _ = launched([in_part], FakePeppy(refusal=(
-            "[ERROR] Error: Launch failed (rejected): the launch needs one set of "
-            "`SERVICE_API_BASE` and `SERVICE_API_KEY`, or of `FALLBACK_API_KEY`, and "
-            "the launch environment holds no set complete\n")))
-        self.assertEqual([outcome.status for outcome in outcomes], [combinations.Status.FAILED])
-        self.assertEqual(
-            outcomes[0].detail,
-            f"`peppy stack launch station {' '.join(IDLE)}` with FALLBACK_API_KEY, "
-            "SERVICE_API_BASE was refused, and its message does not say that a set is "
-            "held in part")
 
     def test_a_launch_that_comes_up_without_its_launch_variables_fails(self):
         peppy = FakePeppy(refusal=None)
@@ -4491,12 +4460,13 @@ class LaunchTests(unittest.TestCase):
 
     def test_a_captured_command_holds_peppys_logging_to_errors(self):
         with patch.object(combinations.subprocess, "run", return_value=completed("{}")) as run, \
+                patch.dict(combinations.os.environ, {"PATH": "/bin"}, clear=True), \
                 contextlib.redirect_stdout(io.StringIO()):
             combinations.run_peppy(["peppy", "stack", "list", "--json"], capture=True)
-            self.assertEqual(run.call_args.kwargs["env"]["RUST_LOG"], "error")
+            self.assertEqual(run.call_args.kwargs["env"], {"PATH": "/bin", "RUST_LOG": "error"})
             self.assertEqual(run.call_args.kwargs["stdout"], combinations.subprocess.PIPE)
             combinations.run_peppy(["peppy", "stack", "list"])
-            self.assertIsNone(run.call_args.kwargs["env"])
+            self.assertEqual(run.call_args.kwargs["env"], {"PATH": "/bin"})
             self.assertIsNone(run.call_args.kwargs["stdout"])
 
     def test_a_label_can_only_ever_be_text_in_a_workflow_command(self):

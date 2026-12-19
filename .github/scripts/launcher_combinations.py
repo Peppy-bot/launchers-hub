@@ -31,31 +31,28 @@ plan.
 Of the launchable combinations in scope it keeps the launches that, between
 them, run every configured node instance and every pair of instances that run
 side by side. A resolve names the launch variables the launch needs from the
-shell that launches, and the sets of each `any_of` of which it needs one
-complete set; for each launcher with planned launches, where a launchable
+shell that launches, and those it takes from that shell when the shell holds
+them; for each launcher with planned launches, where a launchable
 combination that joins no copy after the launch needs any, it plans one more
-launch of the launcher that runs without them, which must be refused, and
-where an `any_of` has a set of two variables or more, one that holds that
-set in part beside the other sets, which must be refused too. A launcher
-whose joins alone need launch variables has no such launch. One planned
-launch of a launcher holds the first set of each `any_of` it needs, so each
-`any_of` comes up once through its first set. It splits the plan into
-shards, each launched by a job of its own, and keeps together the launches
-of one launcher under one simulation engine, which build the same node
-images.
+launch of the launcher that runs without them, which must be refused. A
+launcher whose joins alone need launch variables has no such launch. It
+splits the plan into shards, each launched by a job of its own, and keeps
+together the launches of one launcher under one simulation engine, which
+build the same node images.
 
 launch takes one shard of the plan. It runs the refused launches first,
-each without the launch variables it needs, or with a set held in part:
-each must be refused, with a message that names every variable it lacks,
-and that says that a set is held in part where one is, and must leave the
-stack's nodes as they were, so it added and built none.
+each without the launch variables it needs: each must be refused, with a
+message that names every variable it lacks, and must leave the stack's nodes
+as they were, so it added and built none.
 
 It then runs the planned launches one after the other on the running daemon,
 resetting the stack between them, holds each joined copy to the instances
 its preview promised, every one of them running, and reports each one's
-outcome. Each join runs without the launch variables its launcher names, so
-the instances it starts take them from the values the daemon kept from the
-launch. It also times each command that stands a robot in a simulation,
+outcome. A launch holds a placeholder for each launch variable it needs that
+the environment of the job does not hold; a variable it takes when the shell
+holds it comes from the environment of the job alone. Each join runs without
+the launch variables its launcher names, so the instances it starts take
+them from the values the daemon kept from the launch. It also times each command that stands a robot in a simulation,
 cold or warm, against the stand budget: a report, which fails nothing.
 
 The JSON5 subset reader reports unsupported syntax with its file and line.
@@ -119,31 +116,31 @@ UNCHECKED_MARKS = (LINK_RULES_UNCHECKED_MARK, DAEMON_SCOPES_UNCHECKED_MARK)
 
 # `stack resolve` writes one report line for each launch variable the launch
 # needs from the shell that launches: a variable that an instance the launch
-# starts takes from the launch environment, or that an instance a join
-# through a daemon scope of the launch can start takes. A launch without one
-# of them is refused before it builds anything.
-LAUNCH_VARIABLE_NEED = re.compile(
-    r"^launch variables: the launch needs `([^`]+)` from the shell that launches"
+# starts requires, or that an instance a join through a daemon scope of the
+# launch can start requires. A launch without one of them is refused before
+# it builds anything.
+REQUIRED_LAUNCH_VARIABLE = re.compile(
+    r"^launch variables: the launch needs `([^`]+)` from the shell that launches: "
 )
-# It writes one line for each `any_of` of which the launch needs one complete
-# set: an instance takes the first of its sets that the shell holds complete.
-# The line names each set, `A` and `B`, or of `C`, before the words that
-# close the list. A launch without any name of the sets is refused.
-LAUNCH_VARIABLE_SET_NEED = re.compile(
-    r"^launch variables: the launch needs one set of (.+?), from the shell that launches: "
+# It writes one line for each launch variable the launch takes from that
+# shell when the shell holds it: a variable that such an instance takes as
+# optional. A launch without one of them comes up, and the node that takes
+# it decides what it does without it.
+OPTIONAL_LAUNCH_VARIABLE = re.compile(
+    r"^launch variables: the launch takes `([^`]+)` from the shell that launches "
+    r"when that shell holds it: "
 )
-# A name in backticks.
-BACKTICKED = re.compile(r"`([^`]+)`")
-# The words between two sets of the line of an `any_of`.
-NEXT_SET = ", or of "
-# What a refusal of a set held in part says.
-SET_HELD_IN_PART = "in part"
+# It also writes one line for each instance with launch variables that a
+# link or a word can run off the coordinator, naming the variables of that
+# instance. Neither pattern matches such a line: every launch of a plan runs
+# on the coordinator, with `--local` where its launcher declares core node
+# links, so no launch of a plan is refused for a placement.
 
-# The value a launch is given for each launch variable it holds beside the
-# environment of the job: an http address on loopback, which the base address
-# of an API needs, and which a key takes as any other text. No launch here
-# calls a provider or an API: a node's start checks that each value is set
-# and has its form, and no launch runs a search or a grab.
+# The value a launch holds for each launch variable it needs that the
+# environment of the job does not hold: an http address on loopback, which
+# the base address of an API needs, and which a key takes as any other text.
+# No launch here calls a provider or an API: a node's start checks that each
+# value is set and has its form, and no launch runs a search or a grab.
 GIVEN_VALUE = "http://127.0.0.1:9/launchers-hub-ci-no-call"
 
 # The name every previewed and launched copy joins under in CI. A copy name is
@@ -497,8 +494,8 @@ BODY_SHAPES = {
 #: their scopes, by target name; `peppy` parses each scope against the
 #: exposure when it resolves the launcher, so the planner reads it as a map.
 #: `set_env_from_launch` names the launch variables of the target: the
-#: variables it takes from the environment of the launch, a list of names or
-#: an `any_of` of two lists of them or more, each name in one list only.
+#: variables it takes from the environment of the launch, as an object of
+#: the two lists of LAUNCH_VARIABLE_LISTS.
 ADJUSTMENT_OPERATIONS = (
     "set_arguments",
     "set_framework",
@@ -511,29 +508,44 @@ ADJUSTMENT_OPERATIONS = (
 
 
 def writes_operation(entry, operation):
-    """Whether an adjustment writes `operation`. An empty
-    `set_env_from_launch` takes every launch variable from the target, so it
-    writes; any other operation writes only where it holds something."""
+    """Whether an adjustment writes `operation`. A `set_env_from_launch`
+    that names no variable takes every launch variable from the target, so
+    it writes; any other operation writes only where it holds something."""
     if operation == "set_env_from_launch":
         return operation in entry
     return bool(entry.get(operation))
 
 
-def launch_variable_lists(written, label, target):
-    """The lists of names of one `set_env_from_launch`, as `peppy` reads it:
-    a list of names, or an object whose one key `any_of` holds two lists of
-    names or more, none empty. Each list is checked by the caller."""
-    if not isinstance(written, dict):
-        return [written]
-    sets = written.get("any_of")
-    if set(written) != {"any_of"} or not isinstance(sets, list) or len(sets) < 2 or any(
-        not isinstance(names, list) or not names for names in sets
-    ):
+#: The lists of a `set_env_from_launch`: the variables the target requires,
+#: and those it takes when the launch holds them.
+LAUNCH_VARIABLE_LISTS = ("required", "optional")
+
+
+def check_launch_variables(written, label, target):
+    """The shape of one `set_env_from_launch`, as `peppy` reads it: an
+    object whose keys are those of LAUNCH_VARIABLE_LISTS, either of which
+    can be left out, each a list of names, and each name in the object
+    once."""
+    shape = (
+        f"{label}: adjustment on `{target}` writes `set_env_from_launch` as an object of two "
+        "lists of variable names, `{ required: [...], optional: [...] }`, either of which can "
+        "be left out"
+    )
+    if not isinstance(written, dict) or any(key not in LAUNCH_VARIABLE_LISTS for key in written):
+        raise Json5Error(shape)
+    names = []
+    for key in LAUNCH_VARIABLE_LISTS:
+        variables = written.get(key, [])
+        if not isinstance(variables, list) or any(
+            not isinstance(variable, str) or not variable.strip() for variable in variables
+        ):
+            raise Json5Error(shape)
+        names += variables
+    if len(set(names)) != len(names):
         raise Json5Error(
-            f"{label}: adjustment on `{target}` writes `set_env_from_launch` as a list of "
-            "variable names, or as `{ any_of: [...] }` of two lists of them or more"
+            f"{label}: adjustment on `{target}` names one launch variable twice in "
+            "`set_env_from_launch`"
         )
-    return sets
 
 
 def check_adjustments(written, label):
@@ -576,26 +588,8 @@ def check_adjustments(written, label):
                 )
         if any(not slot.strip() for slot in (entry.get("unset_links") or [])):
             raise Json5Error(f"{label}: adjustment on `{target}` unsets an empty link key")
-        variable_lists = launch_variable_lists(entry.get("set_env_from_launch", []), label, target)
-        for variables in variable_lists:
-            if not isinstance(variables, list) or any(
-                not isinstance(variable, str) or not variable.strip() for variable in variables
-            ):
-                raise Json5Error(
-                    f"{label}: adjustment on `{target}` writes `set_env_from_launch` as a list of "
-                    "variable names"
-                )
-            if len(set(variables)) != len(variables):
-                raise Json5Error(
-                    f"{label}: adjustment on `{target}` names one launch variable twice in "
-                    "`set_env_from_launch`"
-                )
-        every_name = [variable for variables in variable_lists for variable in variables]
-        if len(set(every_name)) != len(every_name):
-            raise Json5Error(
-                f"{label}: adjustment on `{target}` names one launch variable in two sets of "
-                "`set_env_from_launch`; each variable is in one set only"
-            )
+        if "set_env_from_launch" in entry:
+            check_launch_variables(entry["set_env_from_launch"], label, target)
         for slot, targets in (entry.get("add_links") or {}).items():
             if not targets:
                 raise Json5Error(
@@ -1295,19 +1289,24 @@ class Resolution:
     #: The flattened launcher, where the combination resolves.
     plan: dict | None = None
     #: The launch variables the launch needs from the shell that launches,
-    #: sorted, where the combination resolves.
-    launch_variables: tuple = ()
-    #: The `any_of`s of which the launch needs one complete set, where the
-    #: combination resolves: each its sets in order, each set its names,
-    #: sorted.
-    any_ofs: tuple = ()
+    #: sorted, where the combination resolves: a launch without one of them
+    #: is refused.
+    required_variables: tuple = ()
+    #: The launch variables the launch takes from that shell when the shell
+    #: holds them, sorted, where the combination resolves.
+    optional_variables: tuple = ()
+
+    @property
+    def launch_variables(self):
+        """Every launch variable the launch takes, sorted."""
+        return tuple(sorted({*self.required_variables, *self.optional_variables}))
 
     def fingerprint(self, candidate):
         """Everything a launch of the combination depends on: two trees
         giving a combination the same fingerprint launch the same thing."""
         return canonical([
-            self.verdict.value, self.detail, self.plan, candidate.local, list(self.launch_variables),
-            self.any_ofs,
+            self.verdict.value, self.detail, self.plan, candidate.local,
+            list(self.required_variables), list(self.optional_variables),
         ])
 
 
@@ -1539,46 +1538,21 @@ def resolution_of(candidate, record, skips):
     if unchecked:
         return Resolution(Verdict.UNCHECKED, " ".join(unchecked))
     plan = launched_plan(record["launcher"])
-    variables = needed_launch_variables(report)
-    any_ofs = needed_any_ofs(report)
+    required = launch_variables_named(report, REQUIRED_LAUNCH_VARIABLE)
+    optional = launch_variables_named(report, OPTIONAL_LAUNCH_VARIABLE)
     nodes = deployed_nodes(plan)
     hits = [(node, skips[node]) for node in sorted(nodes) if node in skips]
     if hits:
         detail = "; ".join(f"deploys {node}: {reason}" for node, reason in hits)
-        return Resolution(Verdict.SKIPPED, detail, plan, variables, any_ofs)
+        return Resolution(Verdict.SKIPPED, detail, plan, required, optional)
     # A joined copy comes up beside the copies the file deploys.
-    return Resolution(Verdict.LAUNCH, "-", plan, variables, any_ofs)
+    return Resolution(Verdict.LAUNCH, "-", plan, required, optional)
 
 
-def needed_launch_variables(report):
-    """The launch variables the lines of a resolve's report say the launch
-    needs from the shell that launches, sorted: each variable of a list, and
-    each name of each set of an `any_of`."""
-    names = set()
-    for line in report:
-        if need := LAUNCH_VARIABLE_NEED.match(line):
-            names.add(need.group(1))
-        elif sets := LAUNCH_VARIABLE_SET_NEED.match(line):
-            names.update(BACKTICKED.findall(sets.group(1)))
-    return tuple(sorted(names))
-
-
-def needed_any_ofs(report):
-    """The `any_of`s of which the lines of a resolve's report say the launch
-    needs one complete set, in the order of the lines: each the tuple of its
-    sets in order, each set the tuple of its names, sorted."""
-    return tuple(
-        tuple(tuple(sorted(BACKTICKED.findall(written))) for written in sets.group(1).split(NEXT_SET))
-        for line in report
-        if (sets := LAUNCH_VARIABLE_SET_NEED.match(line))
-    )
-
-
-def first_sets(resolution):
-    """The names of the first set of each `any_of` the launch needs, sorted:
-    the launch variables that make each `any_of` come up through its first
-    set, whatever the environment of the job holds."""
-    return sorted({name for any_of in resolution.any_ofs for name in any_of[0]})
+def launch_variables_named(report, line):
+    """The launch variables that the lines of a resolve's report matching
+    `line` name, sorted."""
+    return tuple(sorted({named.group(1) for named in map(line.match, report) if named}))
 
 
 def resolve_launcher(root, launcher, skips):
@@ -1811,13 +1785,13 @@ class Launch:
     #: so the instances it starts take them from the values the daemon kept
     #: from the launch.
     launch_variables: list = field(default_factory=list)
-    #: The launch variables the launch holds `GIVEN_VALUE` for, beside the
-    #: environment of the job: the first set of each `any_of` it needs, in
-    #: one launch of each launcher that needs one.
+    #: The launch variables the launch and its join need: the launch holds
+    #: `GIVEN_VALUE` for each of them that the environment of the job does
+    #: not hold.
     given: list = field(default_factory=list)
 
     @classmethod
-    def of(cls, candidate, resolution, launch_variables, given=()):
+    def of(cls, candidate, resolution, launch_variables):
         launched = candidate.file_copies + ((COPY_NAME,) if candidate.launch_joins else ())
         joined = (COPY_NAME,) if candidate.join_option else ()
         return cls(
@@ -1833,7 +1807,7 @@ class Launch:
             robot_stands(resolution.plan, launched),
             robot_stands(resolution.plan, joined),
             list(launch_variables),
-            list(given),
+            list(resolution.required_variables),
         )
 
     @classmethod
@@ -1869,16 +1843,10 @@ class RefusedLaunch:
     #: The launch variables the launch needs, which it runs without, and
     #: which its refusal names.
     variables: list
-    #: The launch variables the launch holds `GIVEN_VALUE` for, beside the
-    #: environment of the job.
-    given: list = field(default_factory=list)
-    #: Whether the launch holds a set of an `any_of` in part, which its
-    #: refusal then says.
-    holds_a_set_in_part: bool = False
 
     @classmethod
     def of(cls, candidate, resolution):
-        variables = list(resolution.launch_variables)
+        variables = list(resolution.required_variables)
         return cls(
             f"{candidate.label} without {', '.join(variables)}",
             candidate.launcher,
@@ -1887,31 +1855,6 @@ class RefusedLaunch:
             list(candidate.launch_joins),
             variables,
         )
-
-    @classmethod
-    def holding_a_set_in_part(cls, candidate, resolution):
-        """The launch of `candidate` that holds in part the first set of two
-        variables or more of the `any_of`s it needs: it holds the first
-        variable of the set and every variable of the other sets of its
-        `any_of`, and runs without the other variables of the set, which its
-        refusal names. None where no `any_of` has such a set."""
-        for any_of in resolution.any_ofs:
-            in_part = next((names for names in any_of if len(names) >= 2), None)
-            if in_part is None:
-                continue
-            given = sorted({in_part[0], *(name for names in any_of if names != in_part for name in names)})
-            missing = list(in_part[1:])
-            return cls(
-                f"{candidate.label} with {', '.join(given)}, without {', '.join(missing)}",
-                candidate.launcher,
-                candidate.words,
-                candidate.local,
-                list(candidate.launch_joins),
-                missing,
-                given,
-                True,
-            )
-        return None
 
     @property
     def passed(self):
@@ -1934,30 +1877,22 @@ def refused_launches(candidates, resolutions, launchers):
     """For each launcher of `launchers` whose combinations need launch
     variables, the launch that runs without them: of its launchable
     combinations that join no copy after the launch, the first that needs
-    the most launch variables. After it, where an `any_of` of that launch has
-    a set of two variables or more, the launch that holds that set in part.
-    In the order of `candidates`."""
+    the most launch variables. In the order of `candidates`."""
     chosen = {}
     for candidate in candidates:
         if candidate.launcher not in launchers or candidate.join_option:
             continue
         resolution = resolutions[candidate.key]
-        if resolution.verdict is not Verdict.LAUNCH or not resolution.launch_variables:
+        if resolution.verdict is not Verdict.LAUNCH or not resolution.required_variables:
             continue
         held = chosen.get(candidate.launcher)
-        if held is None or len(resolution.launch_variables) > len(held[1].launch_variables):
+        if held is None or len(resolution.required_variables) > len(held[1].required_variables):
             chosen[candidate.launcher] = (candidate, resolution)
-    refused = []
-    for candidate, resolution in chosen.values():
-        refused.append(RefusedLaunch.of(candidate, resolution))
-        in_part = RefusedLaunch.holding_a_set_in_part(candidate, resolution)
-        if in_part is not None:
-            refused.append(in_part)
-    return refused
+    return [RefusedLaunch.of(candidate, resolution) for candidate, resolution in chosen.values()]
 
 
 def launch_variables_by_launcher(candidates, resolutions):
-    """The launch variables the combinations of each launcher need, launcher
+    """The launch variables the combinations of each launcher take, launcher
     name to the sorted variables, for every launcher of `candidates`."""
     variables = {candidate.launcher: set() for candidate in candidates}
     for candidate in candidates:
@@ -2155,7 +2090,9 @@ def command_plan(root, scope_path, base_root, skips_path, plan_path):
     selected = select_launches(units_by_key)
     by_key = {candidate.key: candidate for candidate in launchable}
     variables = launch_variables_by_launcher(candidates, resolutions)
-    launches = launches_of(selected, by_key, resolutions, variables)
+    launches = [
+        Launch.of(by_key[key], resolutions[key], variables[by_key[key].launcher]) for key in selected
+    ]
     refused = refused_launches(
         candidates, resolutions, {launch.launcher for launch in launches}
     )
@@ -2176,24 +2113,6 @@ def command_plan(root, scope_path, base_root, skips_path, plan_path):
     )
 
 
-def launches_of(selected, by_key, resolutions, variables):
-    """The launches of the combinations `selected`, in order, each with the
-    launch variables of its launcher, `variables`. The first launch of each
-    launcher that needs an `any_of` holds the first set of each `any_of` it
-    needs, so that set comes up once; the other launches take the sets that
-    the environment of the job holds."""
-    through_first_sets = set()
-    launches = []
-    for key in selected:
-        candidate, resolution = by_key[key], resolutions[key]
-        given = []
-        if resolution.any_ofs and candidate.launcher not in through_first_sets:
-            through_first_sets.add(candidate.launcher)
-            given = first_sets(resolution)
-        launches.append(Launch.of(candidate, resolution, variables[candidate.launcher], given))
-    return launches
-
-
 def refused_summary(refused):
     """The run summary's account of the refused launches, or nothing where
     the plan holds none."""
@@ -2201,9 +2120,8 @@ def refused_summary(refused):
         return ""
     return (
         f"\n### 🔑 Launches without their launch variables ({len(refused)})\n\n"
-        "Each runs before the launches, without the launch variables it needs, or with a set "
-        "of an `any_of` held in part, and must be refused before it builds anything, with a "
-        "message that names each variable it lacks. "
+        "Each runs before the launches, without the launch variables it needs, and must be "
+        "refused before it builds anything, with a message that names each variable it lacks. "
         "Every join of the launches below runs without the launch variables of its "
         "launcher, so the instances it starts take them from the values the daemon "
         "kept from the launch.\n\n"
@@ -2360,17 +2278,6 @@ class RefusalNamesTooLittle(LaunchFailed):
         )
 
 
-class RefusalHoldsNoSetInPart(LaunchFailed):
-    """A refusal of a launch that holds a set in part that does not say so:
-    the launch was refused for another reason."""
-
-    def __init__(self, argv, given):
-        super().__init__(
-            f"`{' '.join(argv)}` with {', '.join(given)} was refused, and its message does not "
-            f"say that a set is held {SET_HELD_IN_PART}"
-        )
-
-
 class RefusedLaunchChangedTheNodes(LaunchFailed):
     """A refused launch that changed the nodes of the stack, so it got as far
     as adding or building one."""
@@ -2400,18 +2307,17 @@ def run_peppy(argv, capture=False, without=(), given=()):
     """Runs one command of a launch, its output going to the job's log, or
     its stdout returned where `capture` asks for it, in the job's
     environment less the variables `without` names, with `GIVEN_VALUE` for
-    each variable `given` names. A captured command's peppy logging is held
-    to errors, so stdout carries the document it prints, or the error that
-    ends it, alone."""
-    notes = [f"with {', '.join(given)}"] if given else []
-    notes += [f"without {', '.join(without)}"] if without else []
-    print(f"$ {' '.join(argv)}{'  # ' + '; '.join(notes) if notes else ''}", flush=True)
-    env = None
-    if capture or without or given:
-        env = {name: value for name, value in os.environ.items() if name not in without}
-        env.update({name: GIVEN_VALUE for name in given})
+    each variable `given` names that this environment does not hold. A
+    captured command's peppy logging is held to errors, so stdout carries
+    the document it prints, or the error that ends it, alone."""
+    env = {name: value for name, value in os.environ.items() if name not in without}
+    placeholders = [name for name in given if not env.get(name)]
+    env.update(dict.fromkeys(placeholders, GIVEN_VALUE))
     if capture:
         env["RUST_LOG"] = "error"
+    notes = [f"with a placeholder for {', '.join(placeholders)}"] if placeholders else []
+    notes += [f"without {', '.join(without)}"] if without else []
+    print(f"$ {' '.join(argv)}{'  # ' + '; '.join(notes) if notes else ''}", flush=True)
     return subprocess.run(
         argv, text=True, stdout=subprocess.PIPE if capture else None, env=env
     )
@@ -2507,23 +2413,19 @@ def launch_start_to_end(launch, run, stand_times):
 
 
 def refused_before_any_build(refused, run):
-    """Runs a launch without the launch variables it needs, or with a set
-    held in part: it is refused, with a message that names each variable it
-    lacks, and that says that a set is held in part where one is, and the
-    stack holds the nodes it held before, so the launch added and built
-    none."""
+    """Runs a launch without the launch variables it needs: it is refused,
+    with a message that names each variable it lacks, and the stack holds
+    the nodes it held before, so the launch added and built none."""
     listed = ["peppy", "stack", "list", "--json"]
     before = stack_nodes(checked(run, listed, capture=True).stdout)
     argv = launch_command(refused)
-    completed = run(argv, True, refused.variables, refused.given)
+    completed = run(argv, True, refused.variables)
     print(completed.stdout, end="", flush=True)
     if completed.returncode == 0:
         raise LaunchNotRefused(argv, refused.variables)
     unnamed = [variable for variable in refused.variables if f"`{variable}`" not in completed.stdout]
     if unnamed:
         raise RefusalNamesTooLittle(argv, unnamed)
-    if refused.holds_a_set_in_part and SET_HELD_IN_PART not in completed.stdout:
-        raise RefusalHoldsNoSetInPart(argv, refused.given)
     after = stack_nodes(checked(run, listed, capture=True).stdout)
     if after != before:
         raise RefusedLaunchChangedTheNodes(argv, before, after)

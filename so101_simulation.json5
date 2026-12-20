@@ -73,7 +73,7 @@
             // where its frames stand, where its design lets it work, and the
             // moves a model drives it by.
             { target: "robot_control_inst",
-              add_links: { identity: ["init_inst"], guide: ["init_inst"], limb_state: ["backbone_inst"], collision: ["backbone_inst"],
+              add_links: { identity: ["init_inst"], capabilities: ["init_inst"], guide: ["init_inst"], limb_state: ["backbone_inst"], collision: ["backbone_inst"],
                            sensor_mounts: ["init_inst"], transform_lookup: ["transforms_inst"], workspace: ["backbone_inst"],
                            postures: ["backbone_inst"], limb_motion: ["backbone_inst"], robot_stop: ["backbone_inst"] } },
             // The stack's headset leads a robot with no commander of its own:
@@ -135,7 +135,7 @@
             // where its design lets it work, and the moves a model drives it
             // by.
             { target: "robot_control_inst",
-              add_links: { identity: ["init_inst"], guide: ["init_inst"], limb_state: ["backbone_inst"],
+              add_links: { identity: ["init_inst"], capabilities: ["init_inst"], guide: ["init_inst"], limb_state: ["backbone_inst"],
                            sensor_mounts: ["init_inst"], transform_lookup: ["transforms_inst"], workspace: ["backbone_inst"],
                            postures: ["backbone_inst"], limb_motion: ["backbone_inst"], robot_stop: ["backbone_inst"] } },
             // The stack's headset leads a robot with no commander of its own:

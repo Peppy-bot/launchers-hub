@@ -1343,7 +1343,7 @@ class CombinationsTests(unittest.TestCase):
         # health and operator alerts, so the physical launcher alone lists
         # them, a report and an alert set per driver.
         readouts_of_every_robot = {
-            "identity": ["init_inst"], "guide": ["init_inst"], "limb_state": ["backbone_inst"],
+            "identity": ["init_inst"], "capabilities": ["init_inst"], "guide": ["init_inst"], "limb_state": ["backbone_inst"],
             "sensor_mounts": ["init_inst"], "transform_lookup": ["transforms_inst"], "workspace": ["backbone_inst"],
             "postures": ["backbone_inst"], "limb_motion": ["backbone_inst"], "robot_stop": ["backbone_inst"]}
         readouts = {
@@ -1353,7 +1353,7 @@ class CombinationsTests(unittest.TestCase):
             # and its transform server where its frames stand; its backbone
             # answers what the base is, its odometry, its moves and the
             # robot-wide stop.
-            BASE_FAMILY: {"identity": ["init_inst"], "guide": ["init_inst"], "sensor_mounts": ["init_inst"],
+            BASE_FAMILY: {"identity": ["init_inst"], "capabilities": ["init_inst"], "guide": ["init_inst"], "sensor_mounts": ["init_inst"],
                           "transform_lookup": ["transforms_inst"], "base_state": ["backbone_inst"],
                           "base_motion": ["backbone_inst"], "robot_stop": ["backbone_inst"]},
         }

@@ -60,10 +60,12 @@ name: Tests
 # refusing the daemon scopes fails the job as a broken launcher, whatever
 # constraint text the refusal quotes. The launches picked among the
 # launchable ones are the plan `launch` runs, split into shards.
-# The resolve also names the launch variables each launch needs from the
-# shell that launches; for each launcher with planned launches, where a
-# combination that the runner launches and that joins no copy needs any, the
-# plan holds one more launch of it, run without them, which must be refused.
+# The resolve also names the launch variables each launch takes from the
+# shell that launches: those that an instance requires, and those that an
+# instance takes as optional. For each launcher with planned launches, where
+# a combination that the runner launches and that joins no copy requires
+# any, the plan holds one more launch of it, run without them, which must be
+# refused.
 # `launch` runs once for each shard of the plan. Each shard checks out the
 # commit `discover` planned from, installs peppy, boots one isolated daemon,
 # whose registry resolves a launcher by name to this checkout, and runs the
@@ -71,8 +73,8 @@ name: Tests
 # stack launch` resolves the launcher, adds each deployment's node, builds its
 # container image, and runs it, returning only once every node has ended its
 # setup. Before any launch, the job runs
-# each refused launch of the plan without the launch variables it needs: it
-# must be refused, with a message that names each of them, and the stack
+# each refused launch of the plan without the launch variables it requires:
+# it must be refused, with a message that names each of them, and the stack
 # must hold the nodes it held before, so the launch added and built none. A
 # simulated robot's initializer ends its setup when the simulation
 # stands the robot, so a launch or a join of a simulated robot returns only
@@ -152,8 +154,7 @@ name: Tests
 # the reset of the robot by `postures:v1.move_to_ready`, and `suspend` with
 # `jump_to_stage` back to an earlier stage and forward over a stage; the last
 # two also check the journal of the run and its `replay`) with no GPU, no
-# API keys, and no secret but the optional Docker Hub login of its base
-# image pulls. `discover` schedules it
+# API keys or secrets. `discover` schedules it
 # (`workflow_e2e=true`) on every push to main, on pull requests whose scope is
 # everything or whose diff touches a launcher or fragment composing
 # `mcp/fragments/workflow_control.json5`, and on multi-repo sets where peppy or
@@ -443,7 +444,7 @@ jobs:
       # scopes it could not check fails this step, naming the manifest or the
       # exposure document it could not read. The plan also holds a refused launch
       # for each launcher with planned launches that has a launchable
-      # combination, with no join, that needs launch variables. The step's
+      # combination, with no join, that requires launch variables. The step's
       # output `launches` says whether the plan holds a launch, and its output
       # `shards` gives the index of each shard of the plan, the matrix of the
       # launch job. The run summary lists the launches of each shard.
@@ -550,8 +551,9 @@ jobs:
       # launch builds one first serves all the others.
       #
       # The apptainer cache is named too: the daemon this job boots inherits
-      # the environment, so every node image it builds pulls its base layers
-      # through (and into) the cache.
+      # the environment and runs apptainer with its `APPTAINER_` variables, so
+      # every node image it builds pulls its base layers through (and into)
+      # the cache.
       - uses: runs-on/action@v2.5.0
         with:
           sticky_cache: custom,path=~/.cache/launchers-hub-ci
@@ -565,38 +567,6 @@ jobs:
         run: |
           echo "CI_CACHE_DIR=$HOME/.cache/launchers-hub-ci" >> "$GITHUB_ENV"
           echo "APPTAINER_CACHEDIR=$HOME/.cache/launchers-hub-ci/apptainer-cache" >> "$GITHUB_ENV"
-
-      # Every node image bootstraps from a base on Docker Hub, and an
-      # anonymous pull is charged against a quota tied to the address it comes
-      # from, which a run that has to build images the cache does not hold yet
-      # can exhaust partway through. Docker Hub reports the overage by
-      # refusing a token with `unauthorized: incorrect username or password`,
-      # which reads like a credential fault but is a quota. Authenticating
-      # raises the ceiling and charges it to the account instead of the
-      # address.
-      #
-      # Apptainer reads these two variables for every `docker://` bootstrap,
-      # so the daemon this job boots inherits them and every node image it
-      # builds pulls its base layers authenticated. They are exported only
-      # when both secrets carry a value: a pull request from a fork is given
-      # no secrets, and an empty username would have apptainer send empty
-      # credentials and be refused outright, which is worse than the anonymous
-      # pull it would otherwise have made.
-      - name: Authenticate the base image pulls against Docker Hub
-        env:
-          DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
-          DOCKER_TOKEN: ${{ secrets.DOCKER_TOKEN }}
-        run: |
-          set -euo pipefail
-          if [ -n "${DOCKER_USERNAME:-}" ] && [ -n "${DOCKER_TOKEN:-}" ]; then
-            {
-              echo "APPTAINER_DOCKER_USERNAME=$DOCKER_USERNAME"
-              echo "APPTAINER_DOCKER_PASSWORD=$DOCKER_TOKEN"
-            } >> "$GITHUB_ENV"
-            echo "Base image pulls authenticate as $DOCKER_USERNAME."
-          else
-            echo "No Docker Hub credentials in scope; pulls stay anonymous and count against this runner's address."
-          fi
 
       # The action unpacks the whole peppy release archive under RUNNER_TEMP
       # and puts its bin on PATH: the daemon needs the bundled layout around
@@ -650,7 +620,9 @@ jobs:
       # steps and the daemon inherit; a tool missing from the image stops the
       # job here, named, rather than inside a node build. uv's cache and its
       # downloaded interpreters go to the sticky disk so a warm run resolves a
-      # wheel or a Python it already has instead of fetching it.
+      # wheel or a Python it already has instead of fetching it: both
+      # variables are part of the runtime environment that the daemon gives
+      # its build commands.
       - name: Put uv and cargo on the PATH of the daemon's host-side build commands
         run: |
           set -euo pipefail
@@ -724,8 +696,8 @@ jobs:
       # Every refused launch of the shard, then every planned launch of it,
       # one after the other on the daemon above. The planner splits the plan
       # as it did in the discover job and keeps the shard of this job. A
-      # refused launch runs without the launch variables it needs and must be
-      # refused before any build. A planned launch launches the combination,
+      # refused launch runs without the launch variables it requires and must
+      # be refused before any build. A planned launch launches the combination,
       # joins its copy where it plans one, beside the copies the file
       # deploys, records the resulting stack, and resets it for the next
       # launch. Each launch has a log group of its own under its label; a
@@ -782,22 +754,6 @@ jobs:
         run: |
           echo "CI_CACHE_DIR=$HOME/.cache/launchers-hub-workflow-e2e" >> "$GITHUB_ENV"
           echo "APPTAINER_CACHEDIR=$HOME/.cache/launchers-hub-workflow-e2e/apptainer-cache" >> "$GITHUB_ENV"
-
-      - name: Authenticate the base image pulls against Docker Hub
-        env:
-          DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
-          DOCKER_TOKEN: ${{ secrets.DOCKER_TOKEN }}
-        run: |
-          set -euo pipefail
-          if [ -n "${DOCKER_USERNAME:-}" ] && [ -n "${DOCKER_TOKEN:-}" ]; then
-            {
-              echo "APPTAINER_DOCKER_USERNAME=$DOCKER_USERNAME"
-              echo "APPTAINER_DOCKER_PASSWORD=$DOCKER_TOKEN"
-            } >> "$GITHUB_ENV"
-            echo "Base image pulls authenticate as $DOCKER_USERNAME."
-          else
-            echo "No Docker Hub credentials in scope; pulls stay anonymous and count against this runner's address."
-          fi
 
       - name: Install peppy and register the public hub repositories
         uses: Peppy-bot/peppy/.github/actions/hub-ci-peppy@dev

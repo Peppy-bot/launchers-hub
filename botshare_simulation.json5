@@ -63,7 +63,7 @@
             // and where its odometry places it, and the moves a model drives
             // it by with the stop that ends them.
             { target: "robot_control_inst",
-              add_links: { identity: ["init_inst"], guide: ["init_inst"], sensor_mounts: ["init_inst"],
+              add_links: { identity: ["init_inst"], capabilities: ["init_inst"], guide: ["init_inst"], sensor_mounts: ["init_inst"],
                            transform_lookup: ["transforms_inst"], base_state: ["backbone_inst"],
                            base_motion: ["backbone_inst"], robot_stop: ["backbone_inst"] } },
             // Listed on the MCP endpoint with profile and geometry.

@@ -6,8 +6,12 @@
 //
 // storage_root is bind-mounted into the recorder container; /tmp lasts until
 // reboot, so name durable storage for datasets to keep. s3_uri mirrors each
-// finished episode to a bucket; the node's README names the credentials it
-// reads.
+// finished episode to a bucket, with the credentials of the standard AWS
+// variables, which the node's README names. recorder_inst names them as
+// optional launch variables: the daemon takes each one that the shell of
+// `peppy stack launch` holds and gives it to the recorder that the launch
+// or a later join starts. A launch variable reaches an instance on the
+// coordinator only: a recorder on another machine gets none of them.
 {
   peppy_schema: "launcher_fragment/v1",
 
@@ -17,6 +21,16 @@
       instances: [
         {
           instance_id: "recorder_inst",
+          env_from_launch: {
+            optional: [
+              "AWS_ACCESS_KEY_ID",
+              "AWS_SECRET_ACCESS_KEY",
+              "AWS_SESSION_TOKEN",
+              "AWS_ENDPOINT_URL",
+              "AWS_ENDPOINT_URL_S3",
+              "AWS_DEFAULT_REGION",
+            ],
+          },
           // Each source is sampled onto this fps grid.
           arguments: { fps: 15 },
           links: {

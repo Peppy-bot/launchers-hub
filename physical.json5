@@ -69,7 +69,7 @@
             // a model drives it by, and its drivers' per-motor health and
             // operator alerts, the same drivers under both.
             { target: "robot_control_inst",
-              add_links: { identity: ["init_inst"], guide: ["init_inst"], limb_state: ["backbone_inst"], collision: ["backbone_inst"],
+              add_links: { identity: ["init_inst"], capabilities: ["init_inst"], guide: ["init_inst"], limb_state: ["backbone_inst"], collision: ["backbone_inst"],
                            sensor_mounts: ["init_inst"], transform_lookup: ["transforms_inst"], workspace: ["backbone_inst"],
                            postures: ["backbone_inst"], limb_motion: ["backbone_inst"], robot_stop: ["backbone_inst"],
                            motor_health: ["left_arm_inst", "right_arm_inst", "left_gripper_inst", "right_gripper_inst"],
@@ -124,7 +124,7 @@
             // where its design lets it work, the moves a model drives it by,
             // and the follower's per-motor health and operator alerts.
             { target: "robot_control_inst",
-              add_links: { identity: ["init_inst"], guide: ["init_inst"], limb_state: ["backbone_inst"],
+              add_links: { identity: ["init_inst"], capabilities: ["init_inst"], guide: ["init_inst"], limb_state: ["backbone_inst"],
                            sensor_mounts: ["init_inst"], transform_lookup: ["transforms_inst"], workspace: ["backbone_inst"],
                            postures: ["backbone_inst"], limb_motion: ["backbone_inst"], robot_stop: ["backbone_inst"],
                            motor_health: ["follower_inst"], alerts: ["follower_inst"] } },

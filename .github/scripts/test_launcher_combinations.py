@@ -1723,6 +1723,7 @@ class CombinationsTests(unittest.TestCase):
         self.assertEqual(links, {
             "base_state": "backbone_inst",
             "sensor_mounts": "init_inst",
+            "sensor_streams": {"vacant": "the depth cameras run at their own rate"},
             "transforms": instance_of(base, "transforms_inst")["links"]["transforms"],
         })
         self.assertEqual(set(unmapped), {"vacant"})

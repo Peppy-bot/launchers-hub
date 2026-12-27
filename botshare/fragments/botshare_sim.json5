@@ -7,7 +7,7 @@
 //
 // base_motion's goals drive it, from the robots' MCP endpoint when the
 // launcher runs one. A person drives it by hand on drive_link through the
-// stack's headset, which leads a base with no navigator;
+// stack's headset, which drives a base with no navigator;
 // and base_navigation's goals drive it through its navigator
 // when the navigator axis selects one, the navigator's grid reading the
 // camera and the lidar the robot runs, and its navigations, followed paths
@@ -16,7 +16,8 @@
 //
 // This file writes only the instances it deploys. The launcher's simulation
 // axis supplies simulation_inst, and the launcher that selects this robot
-// wires it to the stack: the MCP endpoint's slots.
+// wires it to the stack: the MCP endpoint's slots, and the headset's, whose
+// base slot takes the backbone while the base runs no navigator.
 {
   peppy_schema: "launcher_fragment/v1",
 
@@ -41,7 +42,7 @@
       instances: [
         {
           instance_id: "backbone_inst",
-          // Every time the base reads, the 0.5 s a leader's setpoint holds
+          // Every time the base reads, the 0.5 s a writer's setpoint holds
           // and the steps of its velocity limiter included, is the
           // simulation's.
           framework: { clock: "simulation" },
@@ -116,9 +117,6 @@
             // number of pairs, and it tells a pair's robot by its copy and
             // its base by this side's link name.
             base: "simulation_inst/bases",
-            // No leader drives the base until the navigator axis or the
-            // stack's headset pairs one below.
-            leader_base: { vacant: "no leader drives the base: launch with xr_commander for the headset, or select navigator=base_navigator for the navigator" },
           },
         },
       ],
@@ -158,7 +156,7 @@
     },
     {
       // The base's navigator (`base_navigator`), which drives the base
-      // around what its rendered camera or its lidar sees and leads it on
+      // around what its rendered camera or its lidar sees, as its writer on
       // drive_link; `none` runs none, and base_motion's goals alone move the
       // base.
       name: "navigator",
@@ -192,7 +190,7 @@
   constraints: [
     // The camera stream needs a consumer: the robots' MCP endpoint
     // publishes it as a resource and tools, the stack's headset shows it
-    // while it leads the base, and the navigator reads it into its grid.
+    // while it drives the base, and the navigator reads it into its grid.
     { when: { camera_rig: "cameras_sim" },
       requires: [{ robot_control: "robot_control" }, { stack_commander: "xr_commander", navigator: "none" }, { navigator: "base_navigator" }],
       reason: "the camera needs a consumer: launch with robot_control (the MCP endpoint lists the camera), select navigator=base_navigator (the navigator's grid reads it), launch with xr_commander (the headset shows it), or select camera_rig=none" },
@@ -218,14 +216,6 @@
   ],
 
   adjustments: [
-    // A base with no navigator is led by the stack's headset: the backbone
-    // pairs into the headset's base slot.
-    { target: "backbone_inst", when: { stack_commander: "xr_commander", navigator: "none" },
-      set_links: { leader_base: "headset_inst/base" } },
-    // The navigator leads the base: the backbone pairs into the
-    // navigator's base slot.
-    { target: "backbone_inst", when: { navigator: "base_navigator" },
-      set_links: { leader_base: "navigator_inst/base" } },
     // The mapper publishes map to odom on the robot's tree, so the transform
     // server takes it among the tree's publishers.
     { target: "transforms_inst", when: { mapper: "room_mapper" },

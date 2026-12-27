@@ -2,7 +2,7 @@
 // poses in their order, around what the rendered camera and the swept lidar
 // see, follows a path a caller gives, plans the path of a navigation with
 // nothing moved, and turns the base in place and drives it straight ahead or
-// back clear of the same, as base_navigation states, leading the base over
+// back clear of the same, as base_navigation states, as the base's writer on
 // drive_link. It reads what the base is from
 // the backbone's base_state, the base's odometry and whether the base follows
 // it from drive_link's drive_states, which sensors the base carries from the
@@ -15,9 +15,8 @@
 //
 // This file writes only the instance it deploys: the navigator axis of
 // botshare_sim.json5 selects it. That robot file supplies init_inst,
-// backbone_inst, the rendered camera, the lidar and the room mapper, and pairs
-// the backbone into the navigator's base slot; this file binds the ones the
-// robot runs to the navigator; the launcher that selects the robot lists the
+// backbone_inst, the rendered camera, the lidar and the room mapper; this file
+// binds the ones the robot runs to the navigator; the launcher that selects the robot lists the
 // navigator's tools on the robots' MCP endpoint. The robot stop and the base's
 // own moves stay the backbone's.
 {
@@ -202,6 +201,9 @@
             },
           },
           links: {
+            // The base the navigator drives, as its writer for as long as it
+            // runs.
+            base: "backbone_inst",
             // What the base is: its limits, its footprint and its odometry
             // source.
             base_state: "backbone_inst",

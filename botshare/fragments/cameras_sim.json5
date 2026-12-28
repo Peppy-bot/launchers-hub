@@ -1,10 +1,10 @@
 // The botshare base's Gemini 336L, rendered by the simulation as an rgbd
 // producer, color and depth aligned because both come from one rendered
-// camera. The relay pairs into the simulation's rgbd_cameras slot and
-// presents the rgbd_camera contract, and describes the camera through
-// camera_profile. The slot holds any
-// number of pairs: the simulation tells a pair's robot by its copy and its
-// camera by the relay's name in that copy, the instance id written here.
+// camera. The relay presents the rgbd_camera contract, and describes the
+// camera through camera_profile. The simulation offers the camera of every
+// robot on its rgbd_cameras slot, named by the robot's copy and the camera's
+// name in the robot's model: the relay links to its own by that name, and
+// peppy adds the copy.
 //
 // The relay also holds a control slot for the simulation's camera response
 // model (sim_camera_control), which forwards the controls a consumer sets
@@ -13,7 +13,7 @@
 // camera control refuses on them.
 //
 // The relay names in every picture the camera's frame, which the
-// initializer's sensor_mounts gives for the relay's instance id.
+// initializer's sensor_mounts gives for the camera of that link.
 //
 // The launcher binds the rig to the stack's MCP endpoint, the rendered relay
 // listed with its profile and geometry. The simulation renders the camera
@@ -28,7 +28,7 @@
       instances: [
         { instance_id: "base_camera",
           links: {
-            simulation: "simulation_inst/rgbd_cameras",
+            simulation: "simulation_inst/rgbd_cameras/base_camera",
             control: { vacant: "this simulation has no camera response model; every camera control refuses" },
             sensor_mounts: "init_inst",
           },

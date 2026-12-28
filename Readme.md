@@ -139,8 +139,9 @@ peppy stack resolve botshare_simulation --with robot_control,alpha.cameras_sim
 A copy reaches the stack's instances in three ways: the rendered camera rig
 turns the simulation's rendering on, written in the launcher under the
 robot's option; the copy's
-instances pair into the simulation's limb and camera slots, which hold any
-number of pairs, written in the robot's own fragments; and they join the
+instances pair into the simulation's limb slots, which hold any
+number of pairs, and link to the cameras and lidars it offers for the copy,
+written in the robot's own fragments; and they join the
 sets the MCP endpoint's targets declare, with `add_links` on
 `robot_control_inst` under the robot's option. Copies deployed together must agree on
 every field they both write. A copy named on the command line is composed as
@@ -174,12 +175,13 @@ A backbone names its downstream links after its limbs: `left_arm`,
 `right_arm`, `left_gripper` and `right_gripper` on an OpenArm, `arm` and
 `gripper` on an SO-101, on hardware and in simulation alike. On hardware
 each pairs with a driver; in a simulation each pairs into one of the
-simulation's pairing slots, one per kind of pair and each holding any
-number of pairs: `arms`, `grippers`, `rgb_cameras`, `rgbd_cameras` and
-`bases`, which takes a base's wheels as one pair. A
-pair's robot is its copy, a limb pair's limb is the backbone link it comes
-from, and a camera pair's camera is its relay's name in the copy
-(`wrist_left`, `wrist`), so a stack holds as many robots as its machines can
+simulation's pairing slots, one per kind of limb and each holding any
+number of pairs: `arms`, `grippers` and `bases`, which takes a base's wheels
+as one pair. A pair's robot is its copy, and its limb is the backbone link it
+comes from. The simulation offers the cameras and the lidars of each robot by
+name, on `rgb_cameras`, `rgbd_cameras` and `lidars`: the relay of a sensor
+links to it as `simulation_inst/rgb_cameras/wrist_left`, and peppy adds the
+name of the relay's copy, so a stack holds as many robots as its machines can
 run, of any model. The simulation stays up when a robot is removed;
 `stack reset` stops everything. A physical robot reads wall time and a
 simulated one the simulation's clock, and the stack's MCP server reads one

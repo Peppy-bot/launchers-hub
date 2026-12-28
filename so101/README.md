@@ -142,7 +142,7 @@ peppy stack resolve so101_simulation --with isaac_sim --join so101_sim:charlo   
   own, with the recorder and the rendered camera as on hardware.
 - `cameras_sim` ([fragments/cameras_sim.json5](fragments/cameras_sim.json5))
   is the rendered `wrist` camera in place of the real one: one
-  `sim_rgb_camera` relay paired into `simulation_inst/rgb_cameras`, under
+  `sim_rgb_camera` relay linked to `simulation_inst/rgb_cameras/wrist`, under
   the same instance id, so a simulated session records the image key a real
   one does. MuJoCo and Isaac Sim model no camera response, so the camera's
   controls refuse.

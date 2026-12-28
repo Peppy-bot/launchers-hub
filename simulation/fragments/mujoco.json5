@@ -1,8 +1,10 @@
 // The MuJoCo simulation. The scene opens empty: every robot of a model in
 // its catalogue joins it through its initializer, and the engine composes
 // the scene from the models standing in it, each robot standing clear of
-// the others. Each holds its pairs on the simulation's four pairing slots,
-// one per kind of pair: arms, grippers, rgb_cameras and rgbd_cameras.
+// the others. Each holds its pairs on the simulation's pairing slots, one
+// per kind of limb: arms, grippers and bases. The simulation offers the
+// cameras and the lidars of each robot on the slots of their kind,
+// rgb_cameras, rgbd_cameras and lidars.
 {
   peppy_schema: "launcher_fragment/v1",
 

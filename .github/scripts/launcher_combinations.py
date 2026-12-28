@@ -1466,8 +1466,9 @@ def plan_instances(plan):
 
 def wired_into(instance):
     """The instances one instance links to. A link names one instance, a list
-    of them, or a vacancy, which names none; a link onto a pairing slot names
-    the slot after the instance it is on (`simulation_inst/arms`)."""
+    of them, or a vacancy, which names none; a link onto a slot of an
+    instance names the slot after it (`simulation_inst/arms`), and the
+    endpoint after the slot (`simulation_inst/rgb_cameras/wrist`)."""
     targets = []
     for key, value in (instance.get("links") or {}).items():
         if isinstance(value, str):

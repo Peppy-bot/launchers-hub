@@ -14,7 +14,7 @@
     "`peppy stack join botshare_sim:bravo`: another botshare base beside alpha.",
     "The robot axis offers the botshare base alone, and every simulation stands as many as the machines can run, each joined copy bringing its own. A copy named with `--join` is composed as a join, as `stack join` is, and a join cannot turn rendering on: the simulation renders when the copy this launcher lists selects its rig, as the fourth command above does, and `--with cameras_sim` on a join is refused on a launch without one.",
     "`--with robot_control` serves the robots' MCP endpoint, http://127.0.0.1:8900/robot_control/v1/mcp, where every robot is listed and a model drives the base through base_motion, and through base_navigation where its navigator runs, reads its odometry, stops it, sees through its depth camera and, on a base that maps, maps the rooms, saves and loads the maps and localizes the base in them, and the framework's, http://127.0.0.1:8903/framework_controls/v1/mcp, where a client halts the stack and adds no robot.",
-    "`--with xr_commander` runs the stack's headset, which leads every base that runs no navigator, one at a time, chosen on the headset's page. `--with alpha.base_navigator` gives alpha its navigator, which leads its base for base_navigation's goals. A base has one leader: the stack's headset or its navigator.",
+    "`--with xr_commander` runs the stack's headset, which drives every base that runs no navigator, one at a time, chosen on the headset's page. `--with alpha.base_navigator` gives alpha its navigator, which drives its base for base_navigation's goals. One node drives a base: the stack's headset or its navigator.",
   ],
 
   components: [
@@ -79,12 +79,12 @@
             // Rendering, while this robot films.
             { target: "simulation_inst", when: { camera_rig: "cameras_sim" },
               set_arguments: { cameras_enabled: true } },
-            // The stack's headset leads a base with no navigator: the
-            // backbone pairs into it (the robot's fragment), and a squeeze
-            // stops the base's moves in flight through its robot_stop.
+            // The stack's headset drives a base with no navigator, and a
+            // squeeze stops the base's moves in flight through its
+            // robot_stop.
             { target: "headset_inst", when: { stack_commander: "xr_commander", navigator: "none" },
-              add_links: { robot_stop: ["backbone_inst"] } },
-            // The stack's headset shows the base's camera while it leads it.
+              add_links: { base: ["backbone_inst"], robot_stop: ["backbone_inst"] } },
+            // The stack's headset shows the base's camera while it drives it.
             { target: "headset_inst", when: { stack_commander: "xr_commander", navigator: "none", camera_rig: "cameras_sim" },
               add_links: { rgbd_cameras: ["base_camera"] } },
           ],

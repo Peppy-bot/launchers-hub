@@ -246,9 +246,9 @@ HEADSET = "headset_inst"
 #: The guard under which the headset leads a robot: the stack runs one, and
 #: the robot runs no commander of its own.
 HEADSET_LEADS = {"stack_commander": "xr_commander", "robot_commander": "none"}
-#: The guard under which the headset leads a base: the stack runs it, and
+#: The guard under which the headset drives a base: the stack runs it, and
 #: the base runs no navigator.
-HEADSET_LEADS_A_BASE = {"stack_commander": "xr_commander", "navigator": "none"}
+HEADSET_DRIVES_A_BASE = {"stack_commander": "xr_commander", "navigator": "none"}
 #: The OpenArm's four limb drivers, the arm and gripper instances its fragment
 #: runs: the initializer's limbs, and on a physical robot the drivers that
 #: report per-motor health and operator alerts.
@@ -1375,12 +1375,11 @@ class CombinationsTests(unittest.TestCase):
                     self.assertFalse(any("robot_commander" in a.get("when", {})
                                          for a in entries if a["target"] == SERVER))
 
-    def test_every_robot_with_no_commander_of_its_own_pairs_into_the_stacks_headset(self):
+    def test_every_robot_with_no_commander_of_its_own_connects_to_the_stacks_headset(self):
         root = Path(__file__).resolve().parents[2]
-        # The robot's own fragment declares the pairs, by side, under the
-        # headset and robot_commander=none, a base's under navigator=none as
-        # well; the headset leads an arm in pose mode, and a base on
-        # drive_link.
+        # An arm robot's own fragment declares its pairs, by side, under the
+        # headset and robot_commander=none; the headset leads an arm in pose
+        # mode.
         pairs = {
             "openarm": {"leader_left_arm_pose": "headset_inst/left_arm",
                         "leader_right_arm_pose": "headset_inst/right_arm",
@@ -1388,28 +1387,29 @@ class CombinationsTests(unittest.TestCase):
                         "leader_right_gripper": "headset_inst/right_gripper"},
             "so101": {"leader_pose": "headset_inst/right_arm",
                       "leader_gripper": "headset_inst/right_gripper"},
-            BASE_FAMILY: {"leader_base": "headset_inst/base"},
         }
         for robot in ROBOT_FILES:
+            if family_of(robot) == BASE_FAMILY:
+                continue
             with self.subTest(robot=robot):
                 path = ROBOT_FILES[robot]
                 document = combinations.load_json5(root / path, path)
-                leads = HEADSET_LEADS_A_BASE if family_of(robot) == BASE_FAMILY else HEADSET_LEADS
-                led, = [a for a in document["adjustments"] if a.get("when") == leads]
-                pose_mode = {"set_arguments": {"upstream_mode": "pose"}} if family_of(robot) != BASE_FAMILY else {}
-                self.assertEqual(led, {"target": "backbone_inst", "when": leads, **pose_mode,
+                led, = [a for a in document["adjustments"] if a.get("when") == HEADSET_LEADS]
+                self.assertEqual(led, {"target": "backbone_inst", "when": HEADSET_LEADS,
+                                       "set_arguments": {"upstream_mode": "pose"},
                                        "set_links": pairs[family_of(robot)]})
         # The launcher binds the robot's postures, robot_stop and recorder
         # into the headset under the same guard, so its buttons reach the
         # robot it drives and a squeeze stops the moves in flight on it; a
-        # base binds its robot_stop.
+        # base with no navigator binds its robot_stop and its drive_link,
+        # which the headset writes on.
         for path, robots in ROBOT_LAUNCHERS.items():
             document = combinations.load_json5(root / path, path)
             for robot in robots:
                 if family_of(robot) == BASE_FAMILY:
                     with self.subTest(path=path, robot=robot):
-                        self.assertIn({"target": HEADSET, "when": HEADSET_LEADS_A_BASE,
-                                       "add_links": {"robot_stop": ["backbone_inst"]}},
+                        self.assertIn({"target": HEADSET, "when": HEADSET_DRIVES_A_BASE,
+                                       "add_links": {"base": ["backbone_inst"], "robot_stop": ["backbone_inst"]}},
                                       robot_option(document, robot)["adjustments"])
                     continue
                 with self.subTest(path=path, robot=robot):
@@ -1552,26 +1552,28 @@ class CombinationsTests(unittest.TestCase):
                     self.assertCountEqual(
                         clocked, [{"target": target, "set_framework": {"clock": "simulation"}} for target in expected])
 
-    def test_the_base_pairs_its_one_leader(self):
+    def test_one_node_drives_the_base(self):
         root = Path(__file__).resolve().parents[2]
         base = combinations.load_json5(root / ROBOT_FILES["botshare_sim"], "botshare_sim")
-        # drive_link takes one leader per base: the stack's headset while the
-        # base runs no navigator, else its navigator. The base has no
-        # commander axis of its own.
+        # One node of a stack is linked to drive_link as the writer of a base:
+        # the stack's headset while the base runs no navigator, else its
+        # navigator. The base has no commander axis of its own.
         self.assertFalse(any(axis["name"] == "robot_commander" for axis in base["components"]))
         self.assertNotIn({"robot_commander": "none"}, base["deployments"])
-        # Each guard pairs the backbone's leader_base into one leader, and no
-        # other adjustment touches it.
-        leaders = [(a["when"], a["set_links"]["leader_base"]) for a in base["adjustments"]
-                   if "leader_base" in a.get("set_links", {})]
-        self.assertEqual(leaders, [(HEADSET_LEADS_A_BASE, "headset_inst/base"),
-                                   ({"navigator": "base_navigator"}, "navigator_inst/base")])
-        self.assertFalse(any("leader_base" in a.get("unset_links", []) for a in base["adjustments"]))
-        # The headset leads no base whose navigator runs: beside it, the
-        # navigator's guard alone holds.
-        beside = {"stack_commander": "xr_commander", "navigator": "base_navigator"}
-        self.assertEqual([leader for when, leader in leaders if guard_holds(when, beside)],
-                         ["navigator_inst/base"])
+        # The backbone itself names no writer: each writer's base slot names
+        # the backbone, the navigator's in the fragment that deploys it and
+        # a commander's in each launcher.
+        self.assertEqual(set(instance_of(base, "backbone_inst")["links"]), {"robot_init", "robot_identity", "other_transforms", "base"})
+        navigator = instance_of(option_file(ROBOT_FILES["botshare_sim"], "base_navigator.json5"), "navigator_inst")
+        self.assertEqual(navigator["links"]["base"], "backbone_inst")
+        for path in [path for path, robots in ROBOT_LAUNCHERS.items() if "botshare_sim" in robots]:
+            with self.subTest(path=path):
+                entries = robot_option(combinations.load_json5(root / path, path), "botshare_sim")["adjustments"]
+                writers = [(a["when"], a["target"]) for a in entries if "base" in a.get("add_links", {})]
+                self.assertEqual(writers, [(HEADSET_DRIVES_A_BASE, HEADSET)])
+                # The headset is linked to no base whose navigator runs.
+                beside = {"stack_commander": "xr_commander", "navigator": "base_navigator"}
+                self.assertFalse(any(guard_holds(when, beside) for when, _ in writers))
 
     def test_the_bases_mapper_maps_from_its_lidar_and_publishes_on_its_tree(self):
         root = Path(__file__).resolve().parents[2]
@@ -1641,8 +1643,7 @@ class CombinationsTests(unittest.TestCase):
         # The backbone takes its wheels and its outline from the URDF of the
         # model it asks the initializer for: its arguments copy neither, and
         # the robot adjusts nothing of it per rig. Its adjustments are its
-        # leaders, test_the_base_pairs_its_one_leader's, the mapper among the
-        # tree's publishers,
+        # the mapper among the tree's publishers,
         # test_the_bases_mapper_maps_from_its_lidar_and_publishes_on_its_tree's,
         # and the odometry window under Isaac Sim,
         # test_the_bases_odometry_window_spans_a_tenth_of_a_second_in_every_simulation's.
@@ -1650,15 +1651,8 @@ class CombinationsTests(unittest.TestCase):
         self.assertEqual(set(arguments), {"linear_limits", "angular_limits", "smoothing_frequency_hz", "velocity_rolling_window_size",
                                           "rotate_to_heading_min_angle_rad", "min_turn_rate_rad_s", "min_forward_speed_m_s",
                                           "min_backward_speed_m_s", "stop_answer_timeout_s", "lookup_timeout_s"})
-        # Until the stack's headset or its navigator pairs a leader, the
-        # base's leader_base slot stands vacant, its reason naming both.
-        leader = instance_of(base, "backbone_inst")["links"]["leader_base"]
-        self.assertEqual(set(leader), {"vacant"})
-        self.assertIn("navigator=base_navigator", leader["vacant"])
-        self.assertIn("xr_commander", leader["vacant"])
         self.assertEqual([adjustment["when"] for adjustment in base["adjustments"]],
-                         [HEADSET_LEADS_A_BASE, {"navigator": "base_navigator"}, {"mapper": "room_mapper"},
-                          {"simulation": "isaac_sim"}])
+                         [{"mapper": "room_mapper"}, {"simulation": "isaac_sim"}])
         # Every launcher lists the camera the rig renders on the MCP endpoint.
         for path, robots in ROBOT_LAUNCHERS.items():
             if "botshare_sim" not in robots:
@@ -1685,7 +1679,7 @@ class CombinationsTests(unittest.TestCase):
             spans[engine] = Fraction(window, rate)
         self.assertEqual(spans, dict.fromkeys(spans, Fraction(1, 10)))
 
-    def test_the_bases_navigator_leads_it_around_what_its_camera_and_its_lidar_see(self):
+    def test_the_bases_navigator_drives_it_around_what_its_camera_and_its_lidar_see(self):
         root = Path(__file__).resolve().parents[2]
         base = combinations.load_json5(root / ROBOT_FILES["botshare_sim"], "botshare_sim")
         # An axis of the robot's own, `one`, deployed as `none`: a copy runs
@@ -1721,6 +1715,7 @@ class CombinationsTests(unittest.TestCase):
         links = dict(navigator["links"])
         unmapped = links.pop("room_map")
         self.assertEqual(links, {
+            "base": "backbone_inst",
             "base_state": "backbone_inst",
             "sensor_mounts": "init_inst",
             "sensor_streams": {"vacant": "the depth cameras run at their own rate"},
@@ -1736,9 +1731,6 @@ class CombinationsTests(unittest.TestCase):
              "set_links": {"room_map": mappers[0]}},
         ])
         self.assertEqual(len(mappers), 1)
-        # The navigator leads the base: the backbone pairs into its base slot.
-        self.assertIn({"target": "backbone_inst", "when": {"navigator": "base_navigator"},
-                       "set_links": {"leader_base": "navigator_inst/base"}}, base["adjustments"])
         # The navigator reads the rig's camera or the lidar, so it requires
         # one of them and is a consumer of each, each rule saying what to
         # select.
@@ -1750,7 +1742,7 @@ class CombinationsTests(unittest.TestCase):
         self.assertIn("base_navigator (its grid reads them)", lidar_consumer["reason"])
         consumer, = [c for c in base["constraints"] if c.get("when") == {"camera_rig": "cameras_sim"}]
         self.assertEqual(consumer["requires"],
-                         [{"robot_control": "robot_control"}, HEADSET_LEADS_A_BASE, {"navigator": "base_navigator"}])
+                         [{"robot_control": "robot_control"}, HEADSET_DRIVES_A_BASE, {"navigator": "base_navigator"}])
         self.assertIn("select navigator=base_navigator", consumer["reason"])
         # Every launcher of the base lists the navigator's tools on the MCP
         # endpoint whenever the navigator runs.
@@ -2082,7 +2074,7 @@ class CombinationsTests(unittest.TestCase):
         self.assertCountEqual(axes["camera_rig"]["options"], ["none", "cameras_sim"])
         consumer = consumer_rule(base, "cameras_sim")
         self.assertEqual(consumer["requires"],
-                         [{"robot_control": "robot_control"}, HEADSET_LEADS_A_BASE, {"navigator": "base_navigator"}])
+                         [{"robot_control": "robot_control"}, HEADSET_DRIVES_A_BASE, {"navigator": "base_navigator"}])
         self.assertIn("launch with robot_control", consumer["reason"])
         self.assertIn("launch with xr_commander", consumer["reason"])
 

@@ -2,8 +2,8 @@
 // initializer that joins the simulation as this robot, its backbone that
 // drives the base's two wheels, the server of its tree of frames, and the
 // robot's own axes, its rendered camera, its navigator, its swept lidar
-// and its room mapper. The simulation plays the wheels' follower role
-// toward the backbone, on joint_link, in each simulation's bases slot.
+// and its room mapper. The simulation takes the backbone's wheel commands and
+// measures the wheels, on joint_link, on each simulation's bases slot.
 //
 // base_motion's goals drive it, from the robots' MCP endpoint when the
 // launcher runs one. A person drives it by hand on drive_link through the
@@ -113,10 +113,9 @@
             // backbone takes the transforms it publishes itself into the
             // tree.
             other_transforms: ["init_inst"],
-            // The simulation stands the wheels: its bases slot holds any
-            // number of pairs, and it tells a pair's robot by its copy and
-            // its base by this side's link name.
-            base: "simulation_inst/bases",
+            // The simulation stands the wheels: it offers this robot's base by
+            // its name, on its bases slot.
+            base: "simulation_inst/bases/base",
           },
         },
       ],

@@ -246,6 +246,15 @@ HEADSET = "headset_inst"
 #: The guard under which the headset leads a robot: the stack runs one, and
 #: the robot runs no commander of its own.
 HEADSET_LEADS = {"stack_commander": "xr_commander", "robot_commander": "none"}
+LIMBS = {"openarm": ["left_arm", "right_arm", "left_gripper", "right_gripper"], "so101": ["arm", "gripper"]}
+# The slots of a backbone that a stack commander writes on, by its slot for each
+# hand: an SO-101's one arm is the right hand's.
+LED_SLOTS = {
+    "openarm": {"left_arm": ["backbone_inst/leader_left_arm_pose"], "right_arm": ["backbone_inst/leader_right_arm_pose"],
+                "left_gripper": ["backbone_inst/leader_left_gripper"],
+                "right_gripper": ["backbone_inst/leader_right_gripper"]},
+    "so101": {"right_arm": ["backbone_inst/leader_pose"], "right_gripper": ["backbone_inst/leader_gripper"]},
+}
 #: The guard under which the headset drives a base: the stack runs it, and
 #: the base runs no navigator.
 HEADSET_DRIVES_A_BASE = {"stack_commander": "xr_commander", "navigator": "none"}
@@ -296,6 +305,11 @@ def family_of(option):
 def limbed(robots):
     """The robot options of `robots` whose robots have limbs."""
     return [robot for robot in robots if family_of(robot) != BASE_FAMILY]
+
+
+def recorded_limbs(family, kind):
+    """The limbs of `family` whose names end with `kind`, in dataset order."""
+    return [limb for limb in LIMBS[family] if limb.endswith(kind)]
 
 
 def robot_option(document, option):
@@ -620,12 +634,12 @@ class DatasetIdentityTests(unittest.TestCase):
                         written[key] = (arguments["robot_type"], arguments["storage_root"])
                     self.assertEqual(written, expected[robot])
         # No fragment names a dataset: the family recorder carries the rate
-        # and the limb links alone.
+        # and the names of the limbs alone.
         for path in ["openarm/fragments/lerobot_recorder.json5", "so101/fragments/lerobot_recorder.json5"]:
             with self.subTest(path=path):
                 recorder = combinations.load_json5(root / path, path)
                 instance = instance_of(recorder, "recorder_inst")
-                self.assertEqual(set(instance["arguments"]), {"fps"})
+                self.assertEqual(set(instance["arguments"]), {"fps", "joint_names", "gripper_names"})
                 self.assertNotIn("adjustments", recorder)
 
 
@@ -1145,8 +1159,8 @@ class CombinationsTests(unittest.TestCase):
         # The headset is one instance per stack, from one fragment every
         # launcher with an arm robot shares, with one rate and one gripper
         # travel for every robot it leads; the recorder is one per family,
-        # shared by the physical and the simulated robot, its rate and limb
-        # links the family's, written where the family deploys it.
+        # shared by the physical and the simulated robot, its rate and the
+        # names of its limbs the family's, written where the family deploys it.
         for robot, launcher in [
             ("openarm", "physical.json5"),
             ("openarm_sim", "openarm_simulation.json5"),
@@ -1167,7 +1181,10 @@ class CombinationsTests(unittest.TestCase):
                           ("so101/fragments/lerobot_recorder.json5", 30)]:
             with self.subTest(path=path):
                 recorder = instance_of(combinations.load_json5(root / path, path), "recorder_inst")
-                self.assertEqual(recorder["arguments"], {"fps": fps})
+                family = Path(path).parts[0]
+                self.assertEqual(recorder["arguments"], {
+                    "fps": fps, "joint_names": " ".join(recorded_limbs(family, "arm")),
+                    "gripper_names": " ".join(recorded_limbs(family, "gripper"))})
                 self.assertEqual(recorder["env_from_launch"], RECORDER_VARIABLES)
         document = combinations.load_json5(
             root / "teleop/fragments/xr_commander.json5", "xr_commander")
@@ -1377,31 +1394,22 @@ class CombinationsTests(unittest.TestCase):
 
     def test_every_robot_with_no_commander_of_its_own_connects_to_the_stacks_headset(self):
         root = Path(__file__).resolve().parents[2]
-        # An arm robot's own fragment declares its pairs, by side, under the
-        # headset and robot_commander=none; the headset leads an arm in pose
-        # mode.
-        pairs = {
-            "openarm": {"leader_left_arm_pose": "headset_inst/left_arm",
-                        "leader_right_arm_pose": "headset_inst/right_arm",
-                        "leader_left_gripper": "headset_inst/left_gripper",
-                        "leader_right_gripper": "headset_inst/right_gripper"},
-            "so101": {"leader_pose": "headset_inst/right_arm",
-                      "leader_gripper": "headset_inst/right_gripper"},
-        }
+        # An arm robot's own fragment selects pose mode under the headset and
+        # robot_commander=none, since it writes poses.
         for robot in ROBOT_FILES:
             if family_of(robot) == BASE_FAMILY:
                 continue
             with self.subTest(robot=robot):
                 path = ROBOT_FILES[robot]
                 document = combinations.load_json5(root / path, path)
-                led, = [a for a in document["adjustments"] if a.get("when") == HEADSET_LEADS]
-                self.assertEqual(led, {"target": "backbone_inst", "when": HEADSET_LEADS,
-                                       "set_arguments": {"upstream_mode": "pose"},
-                                       "set_links": pairs[family_of(robot)]})
-        # The launcher binds the robot's postures, robot_stop and recorder
-        # into the headset under the same guard, so its buttons reach the
-        # robot it drives and a squeeze stops the moves in flight on it; a
-        # base with no navigator binds its robot_stop and its drive_link,
+                self.assertEqual([a for a in document["adjustments"] if "stack_commander" in a.get("when", {})],
+                                 [{"target": "backbone_inst", "when": HEADSET_LEADS,
+                                   "set_arguments": {"upstream_mode": "pose"}}])
+        # The launcher links the headset to the pose and gripper slots of the
+        # backbone, which the hands write on, and to the robot's postures,
+        # robot_stop and recorder, under the same guard, so its buttons reach
+        # the robot it drives and a squeeze stops the moves in flight on it; a
+        # base with no navigator links its robot_stop and its drive_link,
         # which the headset writes on.
         for path, robots in ROBOT_LAUNCHERS.items():
             document = combinations.load_json5(root / path, path)
@@ -1415,7 +1423,7 @@ class CombinationsTests(unittest.TestCase):
                 with self.subTest(path=path, robot=robot):
                     entries = robot_option(document, robot)["adjustments"]
                     self.assertIn({"target": HEADSET, "when": HEADSET_LEADS,
-                                   "add_links": {"postures": ["backbone_inst"],
+                                   "add_links": {**LED_SLOTS[family_of(robot)], "postures": ["backbone_inst"],
                                                  "robot_stop": ["backbone_inst"]}}, entries)
                     self.assertIn({"target": HEADSET, "when": {**HEADSET_LEADS, "recorder": "lerobot_recorder"},
                                    "add_links": {"recorder": ["recorder_inst"]}}, entries)
@@ -1774,7 +1782,7 @@ class CombinationsTests(unittest.TestCase):
                     links = entry["add_links"]
                     self.assertEqual((links["motor_health"], links["alerts"]), (sources, sources))
                     if entry["target"] != SERVER:
-                        self.assertEqual(set(entry), {"target", "when", "add_links"})
+                        self.assertEqual(set(entry) - {"set_links"}, {"target", "when", "add_links"})
                         self.assertEqual(set(links), {"motor_health", "alerts"})
         cap = instance_of(combinations.load_json5(root / ROBOT_FILES["openarm_sim"], "openarm_sim"),
                           "backbone_inst")["arguments"]["max_stream_ee_velocity_m_s"]
@@ -1784,10 +1792,10 @@ class CombinationsTests(unittest.TestCase):
                 with self.subTest(path=path, robot=robot):
                     entries = robot_option(document, robot)["adjustments"]
                     self.assertEqual([a for a in entries if "motor_health" in a.get("add_links", {})], [])
-                    caps = [a for a in entries if "max_stream_ee_velocity_m_s" in a.get("set_arguments", {})]
-                    self.assertEqual(caps, [{
-                        "target": "commander_inst", "when": {"robot_commander": "web_commander"},
-                        "set_arguments": {"max_stream_ee_velocity_m_s": cap}}] if family_of(robot) == "openarm" else [])
+                    caps = [(a["target"], a["when"], a["set_arguments"]) for a in entries
+                            if "max_stream_ee_velocity_m_s" in a.get("set_arguments", {})]
+                    self.assertEqual(caps, [("commander_inst", {"robot_commander": "web_commander"},
+                                             {"max_stream_ee_velocity_m_s": cap})] if family_of(robot) == "openarm" else [])
 
     def test_the_rig_reaches_the_recorder_in_its_declared_order(self):
         root = Path(__file__).resolve().parents[2]
@@ -2173,41 +2181,37 @@ class CombinationsTests(unittest.TestCase):
                 self.assertEqual(trigger["requires"], buttons + [{"robot_control": "robot_control"}])
                 self.assertIn("launch with robot_control", trigger["reason"])
 
-    def test_the_robot_file_releases_the_sockets_the_selected_leader_drives(self):
+    def test_a_robot_starts_with_no_leader_and_each_leader_links_to_the_backbone(self):
         root = Path(__file__).resolve().parents[2]
-        # No leader streams by default: the backbone comes up with every
-        # upstream socket vacant, and the robot releases the sockets the
-        # selected leader drives, the panel and the KER the joint and gripper
-        # sockets, and the panel supplies the operator's governor toggle. The
-        # stack's headset leads a robot with no commander of its own, whose
-        # backbone pairs its pose and gripper sockets into it in pose mode
-        # (`test_every_robot_with_no_commander_of_its_own_pairs_into_the_stacks_headset`).
-        openarm_sockets = ["leader_left_arm", "leader_right_arm", "leader_left_gripper", "leader_right_gripper"]
-        for path, vacant, releases in [
-            ("openarm/fragments/openarm.json5",
-             openarm_sockets + ["collision_ctrl", "leader_left_arm_pose", "leader_right_arm_pose"],
-             {"web_commander": openarm_sockets, "ker_commander": openarm_sockets}),
-            ("openarm/fragments/openarm_sim.json5",
-             openarm_sockets + ["collision_ctrl", "leader_left_arm_pose", "leader_right_arm_pose"],
-             {"web_commander": openarm_sockets, "ker_commander": openarm_sockets}),
-            ("so101/fragments/so101.json5", ["leader_arm", "leader_gripper", "leader_pose"],
-             {"so101_leader": ["leader_arm", "leader_gripper"]}),
-            ("so101/fragments/so101_sim.json5", ["leader_arm", "leader_gripper", "leader_pose"],
-             {"so101_leader": ["leader_arm", "leader_gripper"]}),
+        # The backbone serves its leader slots with or without a leader, so
+        # its file neither links them nor states a reason for their absence.
+        openarm_led = {limb: f"backbone_inst/leader_{limb}" for limb in LIMBS["openarm"]}
+        for path, links in [
+            ("openarm/fragments/web_commander.json5", openarm_led),
+            ("openarm/fragments/ker_commander.json5", openarm_led),
+            ("so101/fragments/so101_leader.json5", {"arm": "backbone_inst/leader_arm", "gripper": "backbone_inst/leader_gripper"}),
         ]:
             with self.subTest(path=path):
-                document = combinations.load_json5(root / path, path)
+                leader = instance_of(combinations.load_json5(root / path, path), "commander_inst")
+                self.assertEqual({limb: leader["links"][limb] for limb in links}, links)
+        for robot in ROBOT_FILES:
+            if family_of(robot) == BASE_FAMILY:
+                continue
+            with self.subTest(robot=robot):
+                document = combinations.load_json5(root / ROBOT_FILES[robot], robot)
                 backbone = instance_of(document, "backbone_inst")
                 self.assertEqual(backbone["arguments"]["upstream_mode"], "joints")
-                for slot in vacant:
-                    self.assertEqual(set(backbone["links"][slot]), {"vacant"}, slot)
-                for leader, sockets in releases.items():
-                    released, = [a for a in document["adjustments"]
-                                 if a["target"] == "backbone_inst"
-                                 and a.get("when") == {"robot_commander": leader}]
-                    self.assertEqual(released["unset_links"], sockets)
-                    self.assertEqual(released.get("set_links"),
-                                     {"collision_ctrl": "commander_inst"} if leader == "web_commander" else None)
+                written = set(backbone["links"]).union(
+                    *(a.get(change, {}) for a in document["adjustments"] if a["target"] == "backbone_inst"
+                      for change in ("set_links", "add_links", "unset_links")))
+                self.assertEqual({slot for slot in written if slot.startswith("leader_")}, set())
+        # The panel supplies the operator's governor toggle.
+        for robot in (robot for robot in ROBOT_FILES if family_of(robot) == "openarm"):
+            with self.subTest(robot=robot):
+                document = combinations.load_json5(root / ROBOT_FILES[robot], robot)
+                self.assertEqual(set(instance_of(document, "backbone_inst")["links"]["collision_ctrl"]), {"vacant"})
+                self.assertIn({"target": "backbone_inst", "when": {"robot_commander": "web_commander"},
+                               "set_links": {"collision_ctrl": "commander_inst"}}, document["adjustments"])
         # A leader deploys its own commander and writes nothing outside it.
         for path in ["openarm/fragments/web_commander.json5", "openarm/fragments/ker_commander.json5",
                      "so101/fragments/so101_leader.json5"]:
@@ -2389,11 +2393,10 @@ class CombinationsTests(unittest.TestCase):
 
     def test_a_backbone_names_its_downstream_links_after_its_limbs(self):
         root = Path(__file__).resolve().parents[2]
-        openarm = ["left_arm", "right_arm", "left_gripper", "right_gripper"]
-        # On hardware each limb link pairs with its driver, which the robot
+        # On hardware each limb links to its driver, which the robot
         # file deploys on a v2's interfaces and sets to a v1's.
         for path, links in [
-            ("openarm/fragments/openarm.json5", {limb: f"{limb}_inst" for limb in openarm}),
+            ("openarm/fragments/openarm.json5", {limb: f"{limb}_inst" for limb in LIMBS["openarm"]}),
             ("so101/fragments/so101.json5", {"arm": "follower_inst", "gripper": "follower_inst"}),
         ]:
             with self.subTest(path=path):
@@ -2410,41 +2413,45 @@ class CombinationsTests(unittest.TestCase):
                 self.assertEqual(arguments["can_interface"], {"$var": variable})
             self.assertIn({"target": drivers, "when": {"model": "openarm_v1"},
                            "set_arguments": {"can_interface": v1_interface}}, physical["adjustments"])
-        # A simulation holds one slot per kind of limb, any number of pairs
-        # on each: it tells a pair's robot by its copy and its limb by the
-        # backbone link the pair comes from.
+        # A simulation offers each limb of a robot by its name, on the slot of
+        # its kind.
         slots = {"left_arm": "arms", "right_arm": "arms", "arm": "arms",
                  "left_gripper": "grippers", "right_gripper": "grippers", "gripper": "grippers"}
         for path, limbs in [
-            ("openarm/fragments/openarm_sim.json5", openarm),
-            ("so101/fragments/so101_sim.json5", ["arm", "gripper"]),
+            ("openarm/fragments/openarm_sim.json5", LIMBS["openarm"]),
+            ("so101/fragments/so101_sim.json5", LIMBS["so101"]),
         ]:
             with self.subTest(path=path):
                 robot = combinations.load_json5(root / path, path)
                 backbone = instance_of(robot, "backbone_inst")
                 self.assertEqual(
                     {limb: backbone["links"][limb] for limb in limbs},
-                    {limb: f"simulation_inst/{slots[limb]}" for limb in limbs})
-        # What is observed of a robot is named by the backbone's end of each
-        # pair, the same on hardware and in a simulation, so one recorder
-        # file per family links the limbs.
-        for path, arms, grippers in [
-            ("openarm/fragments/lerobot_recorder.json5",
-             ["backbone_inst/left_arm", "backbone_inst/right_arm"],
-             ["backbone_inst/left_gripper", "backbone_inst/right_gripper"]),
-            ("so101/fragments/lerobot_recorder.json5", ["backbone_inst/arm"], ["backbone_inst/gripper"]),
-        ]:
-            with self.subTest(path=path):
-                recorder = combinations.load_json5(root / path, path)
-                self.assertEqual(instance_of(recorder, "recorder_inst")["links"], {
-                    "observed_joints": arms, "observed_grippers": grippers,
-                    "commanded_joints": arms, "commanded_grippers": grippers,
-                })
-        panel = combinations.load_json5(root / "openarm/fragments/web_commander.json5", "web_commander")
-        links = panel["deployments"][0]["instances"][0]["links"]
-        self.assertEqual(
-            {slot: target for slot, target in links.items() if slot.startswith("observed_")},
-            {f"observed_{limb}": f"backbone_inst/{limb}" for limb in openarm})
+                    {limb: f"simulation_inst/{slots[limb]}/{limb}" for limb in limbs})
+
+    def test_the_recorder_and_the_panel_read_each_limb_from_the_node_that_measures_it(self):
+        root = Path(__file__).resolve().parents[2]
+        # The recorder and the panel read a limb where the backbone commands
+        # it, a driver or the simulation. The names that start the dataset's
+        # columns are the family's, and every launcher links the limbs in the
+        # order of the names, so hardware and a simulation give the same
+        # columns.
+        for path, robots in ROBOT_LAUNCHERS.items():
+            document = combinations.load_json5(root / path, path)
+            for robot in limbed(robots):
+                with self.subTest(path=path, robot=robot):
+                    family = family_of(robot)
+                    adjustments = robot_option(document, robot)["adjustments"]
+                    measured = instance_of(
+                        combinations.load_json5(root / ROBOT_FILES[robot], robot), "backbone_inst")["links"]
+                    recorded = [a for a in adjustments if a["target"] == "recorder_inst" and "joints" in a.get("add_links", {})]
+                    self.assertEqual(recorded, [{"target": "recorder_inst", "add_links": {
+                        "joints": [measured[limb] for limb in recorded_limbs(family, "arm")],
+                        "grippers": [measured[limb] for limb in recorded_limbs(family, "gripper")]}}])
+                    observed = [(a["when"], a["set_links"]) for a in adjustments
+                                if a["target"] == "commander_inst" and "set_links" in a]
+                    self.assertEqual(observed, [
+                        ({"robot_commander": "web_commander"},
+                         {f"observed_{limb}": measured[limb] for limb in LIMBS[family]})] if family == "openarm" else [])
 
     def test_the_real_and_the_simulated_so101_run_the_same_control(self):
         root = Path(__file__).resolve().parents[2]
@@ -2460,16 +2467,15 @@ class CombinationsTests(unittest.TestCase):
                 self.assertEqual(instance["instance_id"], "backbone_inst")
                 self.assertEqual(instance["arguments"]["upstream_mode"], "joints")
                 self.assertEqual(set(instance["links"]),
-                                 {"robot_identity", "transform_lookup", "arm", "gripper", "leader_arm", "leader_gripper",
-                                  "leader_pose"})
+                                 {"robot_identity", "transform_lookup", "arm", "gripper"})
                 self.assertEqual(instance["links"]["robot_identity"], "init_inst")
         control = instance_of(simulated, "backbone_inst")["arguments"]
         rate = "control_rate_hz"
         self.assertEqual(real["variables"][rate], control[rate])
         self.assertEqual(instance_of(real, "follower_inst")["arguments"][rate], {"$var": rate})
         self.assertEqual(instance_of(real, "backbone_inst")["arguments"], {**control, rate: {"$var": rate}})
-        # The follower is the real robot's alone: the engine plays the
-        # follower role toward a simulated robot's backbone.
+        # The follower is the real robot's alone: a simulated robot's backbone
+        # links to the engine.
         self.assertCountEqual(
             [d["source"]["name"] for d in real["deployments"] if "source" in d],
             ["so101_follower", "robot_initializer", "so101_backbone", "transform_server"])

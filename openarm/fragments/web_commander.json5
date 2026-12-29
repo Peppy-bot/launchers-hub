@@ -28,21 +28,15 @@
             collision_status: "backbone_inst",
             // The discrete moves of Actions mode, served by the backbone.
             limb_motion: "backbone_inst",
-            // The command loop: this panel plays the leader role of each
-            // limb's pairing; each slot plugs into the backbone's matching
-            // leader socket (target/socket form: the backbone holds one per
-            // limb).
+            // The command loop: each slot writes the setpoints of one limb on
+            // the backbone's leader slot of that limb.
             left_arm: "backbone_inst/leader_left_arm",
             right_arm: "backbone_inst/leader_right_arm",
             left_gripper: "backbone_inst/leader_left_gripper",
             right_gripper: "backbone_inst/leader_right_gripper",
-            // Live readouts: each limb's measured state, on the pair the
-            // backbone leads to that limb, named by the backbone's end so
-            // the panel hears this robot's limbs whatever holds the far end.
-            observed_left_arm: "backbone_inst/left_arm",
-            observed_right_arm: "backbone_inst/right_arm",
-            observed_left_gripper: "backbone_inst/left_gripper",
-            observed_right_gripper: "backbone_inst/right_gripper",
+            // Live readouts: the panel reads each limb's measured state from
+            // the node that measures it, a driver or the simulation, so the
+            // launcher links the observed_* slots under the robot.
             // Per-motor health and operator alerts come from real drivers,
             // so physical.json5 adds those bindings under the robot.
           },

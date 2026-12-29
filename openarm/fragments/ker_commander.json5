@@ -1,7 +1,7 @@
 // The KER leader: joint-led teleop from enactic's motorless bimanual leader
 // arm, whose joints mirror OpenArm v2 1:1; it clamps to the joint limits of
-// the model the robot's initializer names. Each limb pairs into the
-// backbone's matching leader socket; an arm engages when its trigger is
+// the model the robot's initializer names. It writes each limb on the
+// backbone's leader slot of that limb; an arm engages when its trigger is
 // squeezed to engage_trigger_opening, having first read back above it, and
 // then tracks the KER. The KER produces no governor control, so the
 // backbone's launch-time band and caps stand for the whole session.
@@ -28,9 +28,8 @@
             // The follower's model, whose description gives the joint
             // limits the KER clamps to.
             robot_identity: "init_inst",
-            // The command loop: this leader plays the leader role of each
-            // limb's pairing; each slot plugs into the backbone's matching
-            // leader socket.
+            // The command loop: each slot writes the setpoints of one limb on
+            // the backbone's leader slot of that limb.
             left_arm: "backbone_inst/leader_left_arm",
             right_arm: "backbone_inst/leader_right_arm",
             left_gripper: "backbone_inst/leader_left_gripper",

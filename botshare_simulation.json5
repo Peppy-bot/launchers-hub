@@ -40,7 +40,7 @@
       },
     },
     // The stack's teleoperation headset, selected with `--with
-    // xr_commander`: a base running no navigator pairs into it, and the
+    // xr_commander`: a base running no navigator is linked to it, and the
     // headset drives the one chosen on its page.
     {
       name: "stack_commander",

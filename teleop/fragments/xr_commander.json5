@@ -5,10 +5,10 @@
 // serves HTTPS on port 4443, once per stack; accept its certificate in the
 // headset browser. Headset access requires a reachable host port.
 //
-// An arm robot whose robot_commander is none pairs its arm sockets, its pose
-// and gripper sockets, into the slots of its parts (its own fragment declares
-// the pairs). The launcher links a base whose navigator is none to the base
-// slot, and the headset takes the write access of the base for each drive.
+// The launcher links the arms and the grippers of an arm robot whose
+// robot_commander is none, on the pose and gripper slots of its backbone, and a
+// base whose navigator is none. For each drive the headset takes the write
+// access of what the hand or the stick drives, and gives it back after it.
 // The launcher binds a robot's postures, robot_stop, recorder, cameras, alerts
 // and motor health here under the option that selects the robot.
 //

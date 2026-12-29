@@ -25,26 +25,25 @@ backbone, and `transform_server` (`transforms_inst`), which keeps the
 robot's tree of frames from the initializer's and the backbone's transforms
 and answers lookups in it, the backbone's among them: the backbone places
 each command's pose in the robot frame through `transform_lookup`. A
-fragment writes only the instances it deploys and the backbone's pairs into
-the stack's headset, so what the headset
-reaches of the robot, its postures, recorder, camera and motor telemetry, the
-recorder's rig and dataset, and the robot's listing on the MCP endpoint are
-the launcher's, under the option that selects the robot; the recorder's
-limb links are the family recorder file's. The backbone names its
+fragment writes only the instances it deploys, so what the headset drives and
+reaches of the robot, its arm and gripper, postures, recorder, camera and
+motor telemetry, the recorder's limbs, rig and dataset, and the robot's
+listing on the MCP endpoint are the launcher's, under the option that selects
+the robot. The backbone names its
 downstream links after the limbs, `arm` and `gripper`. On hardware they
-pair with `follower_inst`, the initializer's `limbs` slot links the
-follower and its `simulation` slot is vacant. In a simulation they pair
-into `simulation_inst/arms` and `simulation_inst/grippers`, the initializer
-joins the simulation as `so101`, every instance reads the `simulation`
-clock, and there is no follower node: the engine plays the follower role
-toward the backbone. `so101_backbone` does not wait on `robot_ready`.
+link to `follower_inst`, the initializer's `limbs` slot links the
+follower and its `simulation` slot is vacant. In a simulation they link
+to `simulation_inst/arms/arm` and `simulation_inst/grippers/gripper`, the
+initializer joins the simulation as `so101`, every instance reads the
+`simulation` clock, and there is no follower node: the engine takes the
+backbone's commands and measures the limbs. `so101_backbone` does not wait on `robot_ready`.
 
 The stack's headset is shared with OpenArm through the repository-level
 `teleop/` directory, and leads the SO-101 with its right hand; the
 recorder is the family's,
-[fragments/lerobot_recorder.json5](fragments/lerobot_recorder.json5). "Leader"/"follower"
-name pairing roles here; the SO-101 leader arm is one leader, the headset
-another (see nodes-hub/so101/README.md, Terminology). The fragments'
+[fragments/lerobot_recorder.json5](fragments/lerobot_recorder.json5). A "leader"
+writes commands and a "follower" takes them; the SO-101 leader arm is one
+leader, the headset another (see nodes-hub/so101/README.md, Terminology). The fragments'
 axes:
 
 | Axis | `so101` | `so101_sim` | Provides |

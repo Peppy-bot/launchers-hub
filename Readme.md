@@ -43,7 +43,7 @@ Every launcher that runs robots lists
 each robot on `robot_control_inst` under the option that selects the robot;
 the rig's consumer rule and the recorder's trigger rule name the axis. The
 `stack_commander` axis is one commander for the stack, the headset: every
-arm robot whose `robot_commander` is `none` pairs its arms into it, every
+arm robot whose `robot_commander` is `none` links its arms to it, every
 base whose `navigator` is `none` is linked to it, and it drives one of them
 at a time.
 
@@ -111,7 +111,7 @@ discovery and host setup.
 | `simulation` | `simulation.json5`, `openarm_simulation.json5`, `so101_simulation.json5` and `botshare_simulation.json5` (`one`) | `mujoco` (deployed) and `isaac_sim` in the three launchers with a simulated robot; `isaac_sim` alone, deployed, in `simulation.json5`, since MuJoCo answers no scene call. Isaac Sim requires a supported NVIDIA GPU |
 | `robot_control` | `physical.json5`, `openarm_simulation.json5`, `so101_simulation.json5` and `botshare_simulation.json5` (`zero_or_one`) | `robot_control`: the robots' MCP endpoint on port 8900, one server every robot is listed on with its moves, turned on with `--with robot_control`. The server reads the simulation's clock in the simulation launchers and wall time in `physical.json5`. The option also deploys the framework's MCP endpoint on port 8903, where a client reads the fleet of the stack and halts the stack; the four launchers leave its `stack` target vacant, so a client adds no robot there |
 | `workflow_control` | `physical.json5` (`one`), `so101_simulation.json5` (`zero_or_one`) | `workflow_control`: the workflow director, `workflow_director_inst`, and the workflows' MCP endpoint on port 8904, where a client checks workflows and runs them on the robots. `physical.json5` deploys it, and `none` switches it off. `so101_simulation.json5` turns it on with `--with workflow_control`. The director reads the simulation's clock in `so101_simulation.json5`, and wall time in `physical.json5`. It allows `limb_state:v1` and `limb_motion:v1`: a workflow reads the arms and the grippers of a robot through `limb_state` and moves them through `limb_motion` |
-| `stack_commander` | `physical.json5`, `openarm_simulation.json5`, `so101_simulation.json5` and `botshare_simulation.json5` (`zero_or_one`) | `xr_commander`: the stack's teleoperation headset, `headset_inst`, its page on HTTPS port 4443, turned on with `--with xr_commander`; every arm robot whose `robot_commander` is `none` pairs its arms and grippers into it, and every base whose `navigator` is `none` is linked to it; it drives one at a time, the robot chosen on its page (until one is chosen, the first robot that connected, which it keeps until that robot leaves). It takes the write access of a base for each drive of it, so no other node drives that base meanwhile. It holds the robot lease of the robot a person drives, while a hand drives it, through the last release burst, of a hand or of the base, and while a posture move of its own runs, so a program that asks the stack before it moves never takes that robot from the person. Its status panel floats above its camera panels and shows the link state, the chosen robot and who holds it, each hand, the base, posture and recorder outcomes, and the drivers' alerts and motor health |
+| `stack_commander` | `physical.json5`, `openarm_simulation.json5`, `so101_simulation.json5` and `botshare_simulation.json5` (`zero_or_one`) | `xr_commander`: the stack's teleoperation headset, `headset_inst`, its page on HTTPS port 4443, turned on with `--with xr_commander`; the arms and grippers of every arm robot whose `robot_commander` is `none`, and every base whose `navigator` is `none`, are linked to it; it drives one at a time, the robot chosen on its page (until one is chosen, the first robot that connected, which it keeps until that robot leaves). It takes the write access of the arm and gripper, or of the base, for each drive of it, so no other node drives them meanwhile. It holds the robot lease of the robot a person drives, while a hand drives it, through the last release burst, of a hand or of the base, and while a posture move of its own runs, so a program that asks the stack before it moves never takes that robot from the person. Its status panel floats above its camera panels and shows the link state, the chosen robot and who holds it, each hand, the base, posture and recorder outcomes, and the drivers' alerts and motor health |
 | `scene_commander` | Isaac Sim | `web_scene_commander`: edits the simulation's scene and lists its spawned objects |
 | `robot` | the four launchers with robots (`zero_or_more`) | `openarm_sim` and `so101_sim` in `openarm_simulation.json5` and `so101_simulation.json5`; `botshare_sim` in `botshare_simulation.json5`; `openarm` and `so101` in `physical.json5` |
 | `model` | an OpenArm | `openarm_v1` or `openarm_v2`, the robot's model id, named by the copy on hardware, `openarm_v2` unless named in a simulation: the initializer that names the model, written in place, and the `model` argument of the drivers, the backbone and the commanders; on a physical robot the file sets a v1's frames and CAN interfaces on its drivers |
@@ -139,16 +139,16 @@ peppy stack resolve botshare_simulation --with robot_control,alpha.cameras_sim
 A copy reaches the stack's instances in three ways: the rendered camera rig
 turns the simulation's rendering on, written in the launcher under the
 robot's option; the copy's
-instances pair into the simulation's limb slots, which hold any
-number of pairs, and link to the cameras and lidars it offers for the copy,
+instances link to the limbs, the cameras and the lidars that the
+simulation offers for the copy,
 written in the robot's own fragments; and they join the
 sets the MCP endpoint's targets declare, with `add_links` on
 `robot_control_inst` under the robot's option. Copies deployed together must agree on
 every field they both write. A copy named on the command line is composed as
 a join, `--join OPTION:NAME` at launch and `stack join OPTION:NAME` later
 alike, so a robot you can name at launch is a robot you can join later. Such
-a copy may write to a stack instance only what already runs there, its pairs
-and its set members aside; one that would change a running instance any
+a copy may write to a stack instance only what already runs there, its set
+members aside; one that would change a running instance any
 other way is refused, naming the instance and each field that differs. A
 join therefore cannot turn rendering on: rendered cameras are selected by a
 word on a copy the file lists (`--with alpha.cameras_sim`). A robot joined to
@@ -161,8 +161,8 @@ copies as file-only.
 
 A simulated robot is the same nodes as a physical one, the initializer, the
 backbone and its commander, with the simulation standing its limbs: it has
-no driver node, and a simulated SO-101 no follower, the engine playing the
-follower role toward the backbone. The initializer, which the `model` axis
+no driver node, and a simulated SO-101 no follower: the backbone links to the
+arm and the gripper that the engine offers. The initializer, which the `model` axis
 deploys on an OpenArm, runs on every robot. Its `model` argument is the model
 id verbatim, `openarm_v1`, `openarm_v2`, `so101` or `botshare_base`; it answers
 `robot_identity`, `robot_guide` and `robot_ready`, and joins the simulation
@@ -174,12 +174,11 @@ robot's drivers.
 A backbone names its downstream links after its limbs: `left_arm`,
 `right_arm`, `left_gripper` and `right_gripper` on an OpenArm, `arm` and
 `gripper` on an SO-101, on hardware and in simulation alike. On hardware
-each pairs with a driver; in a simulation each pairs into one of the
-simulation's pairing slots, one per kind of limb and each holding any
-number of pairs: `arms`, `grippers` and `bases`, which takes a base's wheels
-as one pair. A pair's robot is its copy, and its limb is the backbone link it
-comes from. The simulation offers the cameras and the lidars of each robot by
-name, on `rgb_cameras`, `rgbd_cameras` and `lidars`: the relay of a sensor
+each links to a driver; in a simulation each links to the limb that the
+simulation offers for the robot by the same name, such as
+`simulation_inst/arms/left_arm`, on the slot of its kind: `arms`, `grippers`
+and `bases`, where a base's wheels are one limb. The simulation offers the
+cameras and the lidars of each robot by name too, on `rgb_cameras`, `rgbd_cameras` and `lidars`: the relay of a sensor
 links to it as `simulation_inst/rgb_cameras/wrist_left`, and peppy adds the
 name of the relay's copy, so a stack holds as many robots as its machines can
 run, of any model. The simulation stays up when a robot is removed;
@@ -389,18 +388,18 @@ of the stand. The times are a report: they fail nothing.
 
 | Location | Owns |
 |---|---|
-| `physical.json5`, `openarm_simulation.json5`, `so101_simulation.json5`, `botshare_simulation.json5`, `simulation/simulation.json5` | The simulation axis, the `robot_control` and `stack_commander` axes, the `workflow_control` axis of `physical.json5` and `so101_simulation.json5`, the robot options, what the file deploys, the server's, the workflow director's and the headset's clock, and under each robot option the robot's connections to the stack: its listing on the `robot_control` endpoint, what the stack's headset reaches of it, its commander's tuning, telemetry and clock, its recorder's rig, dataset and clock, its motion planner's camera, clock and listing, and the simulation's rendering under its rig; the scope of the `stack` target of the framework's endpoint, which `physical.json5`, `openarm_simulation.json5`, `so101_simulation.json5` and `botshare_simulation.json5` leave vacant; `simulation/simulation.json5` declares no robot options at all |
-| `openarm/fragments/openarm.json5`, `openarm_sim.json5` | One OpenArm each, physical or simulated: the four CAN drivers on a physical robot, a v2 set to a v1's frames and interfaces per model, the backbone, with the initializer as the other publisher of the tree it places each command's pose by, its leader sockets vacant until the file releases the ones the selected leader drives, or, under the stack's headset with `robot_commander` `none`, switched to pose mode and paired into the headset's slots by side, the model, robot commander, recorder, camera rig and motion planner axes, the role of the robot commander axis, the model's `model`, the rig's consumer rule and the recorder's trigger rule |
+| `physical.json5`, `openarm_simulation.json5`, `so101_simulation.json5`, `botshare_simulation.json5`, `simulation/simulation.json5` | The simulation axis, the `robot_control` and `stack_commander` axes, the `workflow_control` axis of `physical.json5` and `so101_simulation.json5`, the robot options, what the file deploys, the server's, the workflow director's and the headset's clock, and under each robot option the robot's connections to the stack: its listing on the `robot_control` endpoint, what the stack's headset reaches of it, its commander's tuning, measured limbs, telemetry and clock, its recorder's limbs, rig, dataset and clock, its motion planner's camera, clock and listing, and the simulation's rendering under its rig; the scope of the `stack` target of the framework's endpoint, which `physical.json5`, `openarm_simulation.json5`, `so101_simulation.json5` and `botshare_simulation.json5` leave vacant; `simulation/simulation.json5` declares no robot options at all |
+| `openarm/fragments/openarm.json5`, `openarm_sim.json5` | One OpenArm each, physical or simulated: the four CAN drivers on a physical robot, a v2 set to a v1's frames and interfaces per model, the backbone, with the initializer as the other publisher of the tree it places each command's pose by, pose mode under the stack's headset with `robot_commander` `none`, the model, robot commander, recorder, camera rig and motion planner axes, the role of the robot commander axis, the model's `model`, the rig's consumer rule and the recorder's trigger rule |
 | `botshare/fragments/botshare_sim.json5` | One simulated botshare base: the initializer, the backbone with every parameter of the base the model stands, the initializer as the other publisher of the tree it places each goal by, and its wheels on the simulation's `bases` slot, the transform server, the rig axis and the rig's consumer rule, the navigator axis and the navigator's rule for the rig, the lidar rig axis and its consumer rule, and the mapper axis, the mapper among the tree's publishers, its lidar rule and its caller rule |
 | `botshare/fragments/base_navigator.json5` | The simulated base's navigator: its Nav2 1.5.2 values, each by the file and line that declares it, its clock, its links to the backbone, the initializer and the publishers of the robot's tree, and its adjustments that bind the rendered camera, the swept lidar and the room mapper of the axes that run them |
 | `botshare/fragments/lidar_sim.json5`, `room_mapper.json5` | The botshare base's swept lidar, its relay on the simulation's `lidars` slot with its link to the initializer's `sensor_mounts`, and the room mapper that maps from it, with every parameter of slam_toolbox's mapping and Nav2's AMCL and where each comes from |
-| `so101/fragments/so101.json5`, `so101_sim.json5` | One SO-101 each: the follower, or the simulation slots the backbone leads, the initializer, the backbone, which places each command's pose through the transform server, with its sockets vacant until the file releases the ones the selected leader drives, or, under the stack's headset with `robot_commander` `none`, switched to pose mode and paired into the headset's right slots, the axes, the role of the robot commander axis, the default commander, the rig's consumer rule and the recorder's trigger rule |
-| `teleop/fragments/` | The stack's commander, one per stack: the headset, `xr_commander.json5`, one `headset_inst`, its command rate and gripper opening, for every robot the launcher pairs into it, what it reaches of a robot written in the launcher under the robot, and the backbone's pairs into it in the robot's file |
-| `openarm/fragments/web_commander.json5`, `ker_commander.json5`, `so101/fragments/so101_leader.json5` | The leaders that stream, each its own commander node, the panel binding its record button and the panel and the KER writing `openarm_v1` under the robot's model; the robot file releases the backbone sockets the selected leader drives |
+| `so101/fragments/so101.json5`, `so101_sim.json5` | One SO-101 each: the follower, or the simulation slots the backbone leads, the initializer, the backbone, which places each command's pose through the transform server, pose mode under the stack's headset with `robot_commander` `none`, the axes, the role of the robot commander axis, the default commander, the rig's consumer rule and the recorder's trigger rule |
+| `teleop/fragments/` | The stack's commander, one per stack: the headset, `xr_commander.json5`, one `headset_inst`, its command rate and gripper opening, for every robot the launcher links to it, what it drives and reaches of a robot written in the launcher under the robot |
+| `openarm/fragments/web_commander.json5`, `ker_commander.json5`, `so101/fragments/so101_leader.json5` | The leaders that stream, each its own commander node, the panel binding its record button and the panel and the KER writing `openarm_v1` under the robot's model, and each linked to the backbone's leader slots |
 | `openarm/fragments/cameras.json5`, `cameras_sim.json5`, `so101/fragments/cameras.json5`, `cameras_sim.json5`, `botshare/fragments/cameras_sim.json5` | The physical and rendered camera rigs, each camera's link to the initializer's `sensor_mounts`, which gives the frame its pictures name, the headset's tuning of a physical one, and a rendered relay's control slot, vacant under MuJoCo and Isaac Sim, which model no camera response |
 | `so101/fragments/motion_planner.json5` | An SO-101's motion planner, on the physical and the simulated SO-101 alike: its clearance, start tolerance and sampling, its map empty, and its links to the initializer and to the backbone |
 | `openarm/fragments/motion_planner.json5` | A v2's motion planner, on the physical and the simulated OpenArm alike: its clearance, start tolerance, map, sampling and planning time, and its links to the initializer, which names the robot's model, and to the backbone, the chest camera left vacant until the launcher binds the rig's |
-| `openarm/fragments/lerobot_recorder.json5`, `so101/fragments/lerobot_recorder.json5` | The family's recorder: its rate, the limbs it films, and the standard AWS variables of the bucket that its `s3_uri` mirrors to, which it takes from the shell of `peppy stack launch` as optional launch variables |
+| `openarm/fragments/lerobot_recorder.json5`, `so101/fragments/lerobot_recorder.json5` | The family's recorder: its rate, the names that start the columns of its limbs, and the standard AWS variables of the bucket that its `s3_uri` mirrors to, which it takes from the shell of `peppy stack launch` as optional launch variables |
 | `simulation/fragments/` | The simulations, MuJoCo and Isaac Sim, the Isaac viewer, and the scene commander, whose lighting, daylight, materials and camera slots stand vacant under Isaac Sim |
 | `common/fragments/none.json5` | The empty option, which deploys nothing, so an axis carrying it can be switched off |
 | `mcp/` | The three MCP endpoints, the framework's (`fragments/framework_controls.json5`, with the scope of its `fleet` target), the robots' (`fragments/robot_control.json5`) and the workflows' with the workflow director and the contracts that it allows (`fragments/workflow_control.json5`), and the guide to the endpoints and clients |

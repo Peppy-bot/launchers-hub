@@ -6,7 +6,7 @@
 //
 // This file writes only the instances it deploys. The launcher's simulation
 // axis supplies simulation_inst, and the launcher that selects this robot
-// wires it to the stack: the commander's sockets, tuning and clock, the MCP
+// wires it to the stack: the commander's tuning and clock, the MCP
 // endpoint's slots, and the dataset the recorder files episodes under.
 {
   peppy_schema: "launcher_fragment/v1",
@@ -21,7 +21,7 @@
           // The governor band is a required node argument, as is the
           // startup EE-speed cap; the web panel streams live caps.
           arguments: {
-            // Joint-led command pairings; the headset adjustment selects pose mode.
+            // Its leaders write joint setpoints; the headset's entry below selects pose mode.
             upstream_mode: "joints",
             control_rate_hz: 100,
             // Followers report at 60 to 100 Hz: 0.1 s is 5 to 9 missed states.
@@ -57,26 +57,17 @@
             // command's pose: the initializer, with the fixed joints. The
             // backbone takes the joints it measures into the tree itself.
             other_transforms: ["init_inst"],
-            // The simulation stands the limbs: each slot holds any number of
-            // pairs, so one engine stands as many robots as it can run.
-            left_arm: "simulation_inst/arms",
-            right_arm: "simulation_inst/arms",
-            left_gripper: "simulation_inst/grippers",
-            right_gripper: "simulation_inst/grippers",
-            // No leader streams by default: the joint and pose sockets stand
-            // vacant, and nothing produces governor_control, so the backbone
-            // keeps its launch-time band, enable and EE-speed cap. The
-            // adjustments below release the sockets the selected leader
-            // drives, and the leader pairs into them from its own fragment;
-            // under the stack's headset the backbone pairs its pose and
-            // gripper sockets into the headset in pose mode.
+            // The simulation stands the limbs: it offers each limb of this
+            // robot by its name, on the slot of its kind, so one engine
+            // stands as many robots as it can run.
+            left_arm: "simulation_inst/arms/left_arm",
+            right_arm: "simulation_inst/arms/right_arm",
+            left_gripper: "simulation_inst/grippers/left_gripper",
+            right_gripper: "simulation_inst/grippers/right_gripper",
+            // Nothing produces governor_control by default, so the backbone
+            // keeps its launch-time band, enable and EE-speed cap; the
+            // adjustment below binds the panel when the copy runs one.
             collision_ctrl: { vacant: "no leader produces governor_control: the launch-time band, enable and EE-speed cap stand" },
-            leader_left_arm: { vacant: "no leader streams joint commands: arm moves arrive as limb_motion actions" },
-            leader_right_arm: { vacant: "no leader streams joint commands: arm moves arrive as limb_motion actions" },
-            leader_left_gripper: { vacant: "no leader streams joint commands: gripper moves arrive as limb_motion actions" },
-            leader_right_gripper: { vacant: "no leader streams joint commands: gripper moves arrive as limb_motion actions" },
-            leader_left_arm_pose: { vacant: "upstream_mode joints: arm commands arrive on the joint slots" },
-            leader_right_arm_pose: { vacant: "upstream_mode joints: arm commands arrive on the joint slots" },
             // The geometry of the camera the robot finds items with, which
             // the workspace answers read to judge what that camera sees. A
             // robot without a rig has no chest camera to read, so the
@@ -200,30 +191,13 @@
     // answers check what it sees, whatever else the copy selects.
     { target: "backbone_inst", when: { camera_rig: "cameras_sim" },
       set_links: { perception_geometry: "chest" } },
-    // The panel streams joint setpoints into the four leader sockets,
-    // released here for it to pair into, and supplies the operator's
-    // governor toggle.
+    // The panel supplies the operator's governor toggle.
     { target: "backbone_inst", when: { robot_commander: "web_commander" },
-      set_links: { collision_ctrl: "commander_inst" },
-      unset_links: ["leader_left_arm", "leader_right_arm", "leader_left_gripper", "leader_right_gripper"] },
-    // The KER streams joint setpoints into the same four sockets; it
-    // produces no governor_control, so that slot keeps its vacancy.
-    { target: "backbone_inst", when: { robot_commander: "ker_commander" },
-      unset_links: ["leader_left_arm", "leader_right_arm", "leader_left_gripper", "leader_right_gripper"] },
-    // A robot with no commander of its own is led by the stack's headset:
-    // the backbone follows the pose sockets, paired with the gripper
-    // sockets into the headset's slots by side; the joint sockets stay
-    // vacant.
-    {
-      target: "backbone_inst",
-      when: { stack_commander: "xr_commander", robot_commander: "none" },
-      set_arguments: { upstream_mode: "pose" },
-      set_links: {
-        leader_left_arm_pose: "headset_inst/left_arm",
-        leader_right_arm_pose: "headset_inst/right_arm",
-        leader_left_gripper: "headset_inst/left_gripper",
-        leader_right_gripper: "headset_inst/right_gripper",
-      },
-    },
+      set_links: { collision_ctrl: "commander_inst" } },
+    // A robot with no commander of its own is led by the stack's headset, which
+    // writes poses: the launcher links it to the backbone's pose and gripper
+    // slots.
+    { target: "backbone_inst", when: { stack_commander: "xr_commander", robot_commander: "none" },
+      set_arguments: { upstream_mode: "pose" } },
   ],
 }

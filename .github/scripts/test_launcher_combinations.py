@@ -1592,13 +1592,13 @@ class CombinationsTests(unittest.TestCase):
         self.assertEqual(unread["requires"], [{"mapper": "room_mapper"}, {"navigator": "base_navigator"}])
         self.assertIn("select mapper=room_mapper", unread["reason"])
         self.assertIn("lidar_rig=none", unread["reason"])
-        # The lidar's relay, named as the lidar of the model's description,
-        # pairs into the simulation's lidars slot and reads its frame from the
+        # The relay links to the lidar of the model's description, which the
+        # simulation offers on its lidars slot, and reads its frame from the
         # initializer.
         relays = [instance for deployment in option_file(ROBOT_FILES["botshare_sim"], "lidar_sim.json5")["deployments"]
                   for instance in deployment["instances"]]
         self.assertEqual([(relay["instance_id"], relay["links"]) for relay in relays],
-                         [("lidar", {"simulation": "simulation_inst/lidars", "sensor_mounts": "init_inst"})])
+                         [("lidar", {"simulation": "simulation_inst/lidars/lidar", "sensor_mounts": "init_inst"})])
         mappers = [instance for deployment in option_file(ROBOT_FILES["botshare_sim"], "room_mapper.json5")["deployments"]
                    for instance in deployment["instances"]]
         self.assertEqual([(mapper["instance_id"], mapper["links"]) for mapper in mappers],
@@ -2251,15 +2251,16 @@ class CombinationsTests(unittest.TestCase):
                 rig = option_file(path, "cameras_sim.json5")
                 relays = [instance for deployment in rig["deployments"] for instance in deployment["instances"]]
                 self.assertEqual([relay["instance_id"] for relay in relays], list(cameras))
-                # Each relay pairs into the simulation's slot for its kind
-                # of camera, which holds every robot's pairs and knows the
-                # camera by the relay's id, reads its camera's frame from the
-                # initializer's sensor_mounts by that id, and writes its
+                # Each relay links to its camera by the camera's name on the
+                # simulation's slot for its kind of camera, reads the frame
+                # of that camera from the initializer's sensor_mounts, and
+                # writes its
                 # control slot vacant, with its reason: neither MuJoCo nor
                 # Isaac Sim has a camera response model, so the rig adjusts
                 # nothing.
                 for relay in relays:
-                    self.assertEqual(relay["links"]["simulation"], f"simulation_inst/{cameras[relay['instance_id']]}")
+                    camera = relay["instance_id"]
+                    self.assertEqual(relay["links"]["simulation"], f"simulation_inst/{cameras[camera]}/{camera}")
                     self.assertEqual(relay["links"]["sensor_mounts"], "init_inst")
                     self.assertEqual(set(relay["links"]["control"]), {"vacant"})
                     self.assertTrue(relay["links"]["control"]["vacant"].strip())

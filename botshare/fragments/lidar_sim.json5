@@ -1,11 +1,11 @@
 // The botshare base's RPLIDAR S3, swept by the simulation as a lidar
-// producer on the simulation clock. The relay pairs into the simulation's
-// lidars slot and presents the lidar_2d contract. The slot holds any number
-// of pairs: the simulation tells a pair's robot by its copy and its lidar by
-// the relay's name in that copy, the instance id written here.
+// producer on the simulation clock. The relay presents the lidar_2d
+// contract. The simulation offers the lidar of every robot on its lidars
+// slot, named by the robot's copy and the lidar's name in the robot's model:
+// the relay links to its own by that name, and peppy adds the copy.
 //
 // The relay names in every scan the lidar's frame, which the initializer's
-// sensor_mounts gives for the relay's instance id. The simulation sweeps the
+// sensor_mounts gives for the lidar of that link. The simulation sweeps the
 // lidar where its botshare_base model's description places it on the
 // chassis, over that model's ranges and fan.
 {
@@ -17,7 +17,7 @@
       instances: [
         { instance_id: "lidar",
           links: {
-            simulation: "simulation_inst/lidars",
+            simulation: "simulation_inst/lidars/lidar",
             sensor_mounts: "init_inst",
           },
           framework: { clock: "simulation" } },

@@ -3,12 +3,13 @@
 // dataset image keys a real one does (observation.images.wrist_left /
 // wrist_right / chest, plus chest_depth). The frames come from the
 // simulation, so there are no device paths and no udev rule here; each
-// relay pairs into the simulation's slot for its kind of camera,
-// rgb_cameras or rgbd_cameras, and presents the rgb_camera / rgbd_camera
-// contract exactly as the uvc and zed nodes do, and describes its device
-// through camera_profile, which they do not. Each slot holds any number of pairs: the
-// simulation tells a pair's robot by its copy and its camera by the
-// relay's name in that copy, the instance id written here.
+// relay presents the rgb_camera / rgbd_camera contract exactly as the uvc
+// and zed nodes do, and describes its device through camera_profile, which
+// they do not. The simulation offers every camera of every robot on the
+// slot of its kind, rgb_cameras or rgbd_cameras, named by the robot's copy
+// and the camera's name in the robot's model: each relay links to its own by
+// that name, and peppy adds the copy. A camera that the model lacks is
+// refused as the robot joins.
 //
 // Each relay also holds a control slot for the simulation's camera
 // response model (sim_camera_control), which forwards the controls a
@@ -17,7 +18,7 @@
 // vacant and every camera control refuses on them.
 //
 // Each relay names in every picture its camera's frame, which the
-// initializer's sensor_mounts gives for the relay's instance id.
+// initializer's sensor_mounts gives for the camera of that link.
 //
 // The launcher binds the rig to the recorder, the stack's headset when it
 // leads the robot, and the stack's MCP endpoint, the rendered relays listed with
@@ -41,14 +42,14 @@
       instances: [
         { instance_id: "wrist_left",
           links: {
-            simulation: "simulation_inst/rgb_cameras",
+            simulation: "simulation_inst/rgb_cameras/wrist_left",
             control: { vacant: "this simulation has no camera response model; every camera control refuses" },
             sensor_mounts: "init_inst",
           },
           framework: { clock: "simulation" } },
         { instance_id: "wrist_right",
           links: {
-            simulation: "simulation_inst/rgb_cameras",
+            simulation: "simulation_inst/rgb_cameras/wrist_right",
             control: { vacant: "this simulation has no camera response model; every camera control refuses" },
             sensor_mounts: "init_inst",
           },
@@ -65,7 +66,7 @@
       instances: [
         { instance_id: "chest",
           links: {
-            simulation: "simulation_inst/rgbd_cameras",
+            simulation: "simulation_inst/rgbd_cameras/chest",
             control: { vacant: "this simulation has no camera response model; every camera control refuses" },
             sensor_mounts: "init_inst",
           },

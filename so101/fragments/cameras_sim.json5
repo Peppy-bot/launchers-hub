@@ -2,11 +2,11 @@
 // same instance id, so a simulated session records the dataset image key a
 // real one does (observation.images.wrist). The frames come from the
 // simulation, so there is no device path and no udev rule here; the relay
-// pairs into the simulation's rgb_cameras slot and presents the rgb_camera
-// contract exactly as the uvc node does, and describes its device through
-// camera_profile, which the uvc node does not. The slot holds any number of pairs: the simulation tells
-// a pair's robot by its copy and its camera by the relay's name in that
-// copy, the instance id written here.
+// presents the rgb_camera contract exactly as the uvc node does, and
+// describes its device through camera_profile, which the uvc node does not.
+// The simulation offers the camera of every robot on its rgb_cameras slot,
+// named by the robot's copy and the camera's name in the robot's model: the
+// relay links to its own by that name, and peppy adds the copy.
 //
 // The relay also holds a control slot for the simulation's camera response
 // model (sim_camera_control), which forwards the controls a consumer sets
@@ -15,7 +15,7 @@
 // camera control refuses on them.
 //
 // The relay names in every picture the camera's frame, which the
-// initializer's sensor_mounts gives for the relay's instance id.
+// initializer's sensor_mounts gives for the camera of that link.
 //
 // The launcher binds the rig to the recorder, the stack's headset when it
 // leads the robot, and the stack's MCP endpoint, the rendered relay listed with
@@ -36,7 +36,7 @@
       instances: [
         { instance_id: "wrist",
           links: {
-            simulation: "simulation_inst/rgb_cameras",
+            simulation: "simulation_inst/rgb_cameras/wrist",
             control: { vacant: "this simulation has no camera response model; every camera control refuses" },
             sensor_mounts: "init_inst",
           },

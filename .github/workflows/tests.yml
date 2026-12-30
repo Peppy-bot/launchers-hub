@@ -10,7 +10,7 @@ name: Tests
 # peppy and the hub repositories come from the shared hub-ci-peppy action of
 # the peppy repository, the one the CI of every hub installs peppy with. It
 # writes the daemon's repository registry: this checkout as the launchers-hub
-# entry, and every sibling public hub (the nodes, contracts, pairings and
+# entry, and every sibling public hub (the nodes, contracts and
 # exposures these launchers deploy) pinned at the commit of its branch named
 # like the pull request's head branch where it has one, and at its main
 # otherwise. This repository is public, so the action reads the public hubs
@@ -423,8 +423,8 @@ jobs:
           exit 1
 
       # The node manifests and MCP exposure documents every flat plan names:
-      # the registry names the hubs that publish the nodes, contracts,
-      # pairings and exposures. The refresh clones each one and hands the
+      # the registry names the hubs that publish the nodes, contracts
+      # and exposures. The refresh clones each one and hands the
       # clone to the checkout cache, which is where the resolve below reads a
       # git-backed node's manifest from. With --strict, a hub that CI cannot
       # read fails this step instead of leaving its manifests out of the

@@ -19,7 +19,8 @@
             // pad_self_collisions, collision_common.hpp:157). Every state of a
             // plan keeps 1 mm more, 2 mm between two links, so the planner can
             // prove the motion between states clear.
-            min_clearance_m: 0.0,
+            world_clearance_m: 0.0,
+            self_clearance_m: 0.0,
             // How far a start may sit outside a joint limit: the backbone's
             // start_tolerance_rad, so every start the backbone runs a path
             // from can be planned from.
@@ -32,7 +33,7 @@
             padding_scale: 0.0,
             // On a robot with one, the planner moves each vertex of the robot's
             // meshes out along its normal by it before it draws the robot into
-            // the camera's image. It is at most min_clearance_m, so the padded
+            // the camera's image. It is at most world_clearance_m, so the padded
             // robot never covers an obstacle a plan keeps clear of.
             padding_offset_m: 0.0,
             // On a robot with one, a depth point up to this distance behind the
@@ -46,7 +47,7 @@
             // voxels.
             voxel_size_m: 0.02,
             // The box the map covers: everywhere the arm's collision meshes
-            // reach within its joint limits, grown by min_clearance_m plus the
+            // reach within its joint limits, grown by world_clearance_m plus the
             // 1 mm a planned state keeps, and rounded out to whole voxels. The
             // reach is x -0.3473 to 0.4863 m, y -0.4467 to 0.4481 m and z
             // -0.2338 to 0.5362 m, over 30000 random configurations for each of

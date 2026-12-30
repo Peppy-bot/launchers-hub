@@ -16,11 +16,12 @@
         {
           instance_id: "planner_inst",
           arguments: {
-            // The backbone's d_safe_m, where its guard leaves a motion
-            // unthrottled. A full-speed run of the physical OpenArm v2 strays
-            // at most 2.9 mm off its plan between corners. MoveIt pads the
-            // world by 0.
-            min_clearance_m: 0.02,
+            // MoveIt 2.15.2 uses zero padding (planning_scene_monitor.cpp:1672,
+            // collision_common.hpp:157). On physical OpenArm v2 the measured
+            // tracking error between corners reaches 2.9 mm at full speed.
+            world_clearance_m: 0.02,
+            // The backbone starts limiting closing speed below d_safe_m.
+            self_clearance_m: 0.02,
             // The backbone's start_tolerance_rad, so a start the backbone
             // accepts for a path can be planned from.
             start_tolerance_rad: 0.05,

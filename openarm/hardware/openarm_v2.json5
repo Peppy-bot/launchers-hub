@@ -1,0 +1,56 @@
+{
+  peppy_schema: "hardware/v1",
+
+  description: [
+    "The CAN interfaces and the cameras of an OpenArm v2. An arm and its gripper share one CAN interface. The cameras are optional.",
+  ],
+
+  devices: [
+    {
+      label: "left arm and gripper",
+      can_interface: { name: "left_arm", bitrate: 1000000, data_bitrate: 5000000 },
+    },
+    {
+      label: "right arm and gripper",
+      can_interface: { name: "right_arm", bitrate: 1000000, data_bitrate: 5000000 },
+    },
+    // The video of each camera is what ../fragments/cameras.json5 asks for.
+    {
+      label: "left wrist camera",
+      optional: true,
+      camera: {
+        path: "/dev/openarm/left_wrist_cam",
+        video: {
+          frame_rate: 15,
+          resolution: { width: 960, height: 600 },
+          camera_encoding: "yuyv",
+        },
+      },
+    },
+    {
+      label: "right wrist camera",
+      optional: true,
+      camera: {
+        path: "/dev/openarm/right_wrist_cam",
+        video: {
+          frame_rate: 15,
+          resolution: { width: 960, height: 600 },
+          camera_encoding: "yuyv",
+        },
+      },
+    },
+    {
+      // A ZED gives the pictures of both eyes side by side, 1280x720 each.
+      label: "chest camera",
+      optional: true,
+      camera: {
+        path: "/dev/openarm/chest_cam",
+        video: {
+          frame_rate: 15,
+          resolution: { width: 2560, height: 720 },
+          camera_encoding: "yuyv",
+        },
+      },
+    },
+  ],
+}

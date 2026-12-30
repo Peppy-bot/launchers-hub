@@ -134,7 +134,7 @@ peppy stack resolve so101_simulation --with isaac_sim --join so101_sim:charlo   
 
 - `so101_leader` is a real leader arm driving the simulated follower:
   LeRobot data without the follower. It opens `/dev/so101_leader`, so the
-  leader's udev rule and calibration below apply; nothing else of the
+  leader's device name and calibration below apply; nothing else of the
   simulated robot touches a device.
 - `xr_commander`, a word of the stack, runs the stack's headset, which
   leads `alpha` with its right hand while `alpha` runs no commander of its
@@ -171,12 +171,22 @@ skipped, as the [skip file](../.github/unlaunchable-nodes.json5) says.
 These are the physical robot's, and the simulated one's `so101_leader`
 option needs the leader's share of them.
 
-1. **udev rules**: install `rules/60-so101.rules` (fill in the board serials
-   or hub-port paths first) so `/dev/so101_follower` and `/dev/so101_leader`
-   stay stable across replugs; two identical adapters are otherwise
-   indistinguishable. The `cameras` option additionally needs the
-   `/dev/so101_wrist_cam` rule, which matches the Innomaker U20CAM-1080P on
-   the wrist; a rig with two of them, or another camera model, fills it in.
+1. **Device names**: run the setup once, with the motor power off, on the
+   computer that the robot is wired to:
+
+   ```sh
+   peppy repo refresh
+   peppy hardware setup so101           # or so101_leader, for the simulated robot
+   peppy hardware status so101          # check the devices at any later time
+   ```
+
+   It asks you to connect each arm and the wrist camera, and gives them the
+   names that the launchers open: `/dev/so101_follower`, `/dev/so101_leader`
+   and `/dev/so101_wrist_cam`. The leader and the camera are optional. The
+   `cameras` option needs a camera that offers MJPEG at 1280x720, as the
+   Innomaker U20CAM-1080P does. The
+   [hardware setup guide](https://docs.peppy.bot/advanced_guides/hardware_setup/)
+   explains each step, and when to repeat it.
 2. **Calibration**: the nodes refuse to start uncalibrated. The follower is
    in every selection of `so101`, so it always needs this:
 

@@ -23,10 +23,9 @@
       // Wrist cameras: Arducam B0495 modules capturing their only mode the
       // host validated (yuyv 960x600 @ 30), republished as rgb8 for the
       // recorder. Instance ids become the dataset image keys
-      // (observation.images.wrist_left / wrist_right). The /dev/openarm
-      // names come from the host udev rule 99-openarm-cameras.rules (in
-      // rules/, installed into /etc/udev/rules.d); the two cameras share a
-      // USB serial, so the hub port is the identity.
+      // (observation.images.wrist_left / wrist_right). `peppy hardware
+      // setup openarm_v2` gives the cameras their /dev/openarm names; the two
+      // cameras share a USB serial, so the hub port is the identity.
       source: { name: "uvc_camera_linux", tag: "v1" },
       instances: [
         {

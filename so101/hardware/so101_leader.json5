@@ -1,0 +1,14 @@
+{
+  peppy_schema: "hardware/v1",
+
+  description: [
+    "The leader arm of an SO-101 on its own, for a simulated follower.",
+  ],
+
+  devices: [
+    {
+      label: "leader arm",
+      serial_port: { path: "/dev/so101_leader" },
+    },
+  ],
+}

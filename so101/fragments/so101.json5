@@ -9,7 +9,7 @@
 // driver's health streams, the MCP endpoint's slots, and the dataset the
 // recorder files episodes under.
 //
-// Before first launch: install ../rules/60-so101.rules (stable serial symlinks)
+// Before first launch: run `peppy hardware setup so101` (stable device names)
 // and calibrate both arms with lerobot-calibrate; the host paths below are
 // where this fragment expects them. See README.md.
 {

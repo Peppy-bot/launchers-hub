@@ -45,20 +45,38 @@ configuration ownership.
 
 ## Real hardware
 
-Bring up the CAN interfaces before launching a robot. The v1 fragment uses
-`can0` and `can1`. The v2 fragment uses the `left_arm` and `right_arm`
-names assigned by the host's `80-openarm-can.rules`:
-
-```sh
-sudo ip link set left_arm up type can bitrate 1000000 dbitrate 5000000 fd on
-sudo ip link set right_arm up type can bitrate 1000000 dbitrate 5000000 fd on
-```
-
-For v1, use `can0` and `can1` in those commands. Check the actual adapters
-and the model before enabling the buses.
+Set up the CAN interfaces and the cameras once on the computer that the robot
+is wired to, with the motor power off:
 
 ```sh
 peppy repo refresh
+peppy hardware setup openarm_v2      # or openarm_v1
+peppy hardware status openarm_v2     # check the devices at any later time
+```
+
+The setup asks you to connect each arm's CAN adapter and each camera, and
+gives them the names that the launchers open: `left_arm` and `right_arm`, up
+at each connection with CAN FD at 1 Mbit/s and data at 5 Mbit/s, and
+`left_wrist_cam`, `right_wrist_cam` and `chest_cam` under `/dev/openarm/`. The
+devices are in [hardware/openarm_v2.json5](hardware/openarm_v2.json5) and
+[hardware/openarm_v1.json5](hardware/openarm_v1.json5). Run the setup again
+after you move a plug to another socket: the two wrist cameras report one
+serial number, so each keeps its name by its socket. The
+[hardware setup guide](https://docs.peppy.bot/advanced_guides/hardware_setup/)
+explains each step.
+
+The v1 drivers open `can0` and `can1` by default. For a v1 that you set up,
+add these arguments to the launch or the join, which the setup shows too:
+
+```sh
+peppy stack join openarm:bravo --with openarm_v1 \
+  --set-arguments 'left_arm_inst.can_interface="left_arm"' \
+  --set-arguments 'left_gripper_inst.can_interface="left_arm"' \
+  --set-arguments 'right_arm_inst.can_interface="right_arm"' \
+  --set-arguments 'right_gripper_inst.can_interface="right_arm"'
+```
+
+```sh
 peppy stack launch physical
 peppy stack join openarm:alpha --with openarm_v2                 # a v2 with the browser panel, on this machine
 peppy stack join openarm:alpha@jetson-1 --with openarm_v2        # a v2 on the machine jetson-1
@@ -193,8 +211,8 @@ reads within 6 cm of the arm is not mapped, and one it reads through that band,
 up to `shadow_threshold_m` (0.1 m) behind the padded arm, has its cube cleared.
 The planning scene's objects are still avoided at `min_clearance_m`.
 
-Install [the camera udev rules](rules/99-openarm-cameras.rules), following their
-header, before selecting `cameras`. That option brings up both wrist cameras
+Set up the cameras with `peppy hardware setup`, as [Real hardware](#real-hardware)
+shows, before selecting `cameras`. That option brings up both wrist cameras
 and the chest camera, attaches them to the recorder or the stack's headset,
 gives the chest camera to the motion planner,
 and lists them on the endpoint. The rig needs
@@ -240,8 +258,10 @@ of alerts or motor health and no record button; with the endpoint on,
 drivers' motor health and alerts. The governor keeps the
 backbone's launch-time band and caps.
 
-For two robots on one host, assign the second copy's CAN interfaces,
-commander port, and dataset directory:
+For two robots on one host, copy [hardware/openarm_v2.json5](hardware/openarm_v2.json5)
+to `bravo.json5`, give each device in it a name of its own, such as
+`bravo_left`, and run `peppy hardware setup ./bravo.json5`. Then assign the
+second copy's CAN interfaces, commander port, and dataset directory:
 
 ```sh
 peppy stack join openarm:bravo --with openarm_v2,lerobot_recorder \
@@ -298,7 +318,7 @@ One or the other, never both: a backbone reading two command authorities for one
 
 A copy the stack's commander leads and a `ker_commander` copy run without `openarm_web_commander` entirely. `governor_control` is an optional backbone feature, since not every leader can produce it (`xr_commander` is robot-agnostic and the KER produces only motion, so neither ever will): with no producer bound, the governor runs on the backbone's launch-time band, enable, and EE-speed cap for the whole session. To retune, edit the backbone arguments and relaunch, or use the panel.
 
-Recording adds `lerobot_recorder` (see the recorder's README in nodes-hub for the dataset workflow). The `cameras` option adds the three cameras, whose device paths come from `rules/99-openarm-cameras.rules` (install it per the file's header); the stack's headset retunes the chest camera's depth for in-headset panels when it leads the copy.
+Recording adds `lerobot_recorder` (see the recorder's README in nodes-hub for the dataset workflow). The `cameras` option adds the three cameras, whose device paths come from `peppy hardware setup` (see [Real hardware](#real-hardware)); the stack's headset retunes the chest camera's depth for in-headset panels when it leads the copy.
 
 ## Simulation
 

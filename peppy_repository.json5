@@ -25,5 +25,19 @@
     split_compute_manipulation: {
       path: "examples/split_compute_manipulation.json5"
     }
+  },
+  hardware: {
+    openarm_v1: {
+      path: "openarm/hardware/openarm_v1.json5"
+    },
+    openarm_v2: {
+      path: "openarm/hardware/openarm_v2.json5"
+    },
+    so101: {
+      path: "so101/hardware/so101.json5"
+    },
+    so101_leader: {
+      path: "so101/hardware/so101_leader.json5"
+    }
   }
 }

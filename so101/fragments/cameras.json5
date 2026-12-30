@@ -10,8 +10,8 @@
       // The Innomaker U20CAM-1080P on SO-ARM100's wrist camera mount,
       // screwed to the gripper and looking past the fixed jaw at the grasp.
       // The instance id becomes the dataset image key
-      // (observation.images.wrist). The device path is the udev symlink
-      // ../rules/60-so101.rules pins; the module streams MJPEG at 1280x720
+      // (observation.images.wrist). `peppy hardware setup so101` gives
+      // the camera its device path; the module streams MJPEG at 1280x720
       // and 30 frames per second.
       source: { name: "uvc_camera_linux", tag: "v1" },
       instances: [

@@ -1,0 +1,32 @@
+{
+  peppy_schema: "hardware/v1",
+
+  description: [
+    "The arms and the wrist camera of an SO-101. The leader arm and the camera are optional.",
+  ],
+
+  devices: [
+    {
+      label: "follower arm",
+      serial_port: { path: "/dev/so101_follower" },
+    },
+    {
+      label: "leader arm",
+      optional: true,
+      serial_port: { path: "/dev/so101_leader" },
+    },
+    {
+      // The video that ../fragments/cameras.json5 asks for.
+      label: "wrist camera",
+      optional: true,
+      camera: {
+        path: "/dev/so101_wrist_cam",
+        video: {
+          frame_rate: 30,
+          resolution: { width: 1280, height: 720 },
+          camera_encoding: "mjpeg",
+        },
+      },
+    },
+  ],
+}

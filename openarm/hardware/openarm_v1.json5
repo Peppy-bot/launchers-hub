@@ -1,0 +1,37 @@
+// The v1 drivers open `can0` and `can1` by default. The setup shows the
+// `set_arguments` as the launch arguments that pass the names on.
+{
+  peppy_schema: "hardware/v1",
+
+  description: [
+    "The CAN interfaces and the cameras of an OpenArm v1. An arm and its gripper share one CAN interface. The cameras are optional, and the launchers have no camera rig for a v1.",
+  ],
+
+  devices: [
+    {
+      label: "left arm and gripper",
+      set_arguments: ["left_arm_inst.can_interface", "left_gripper_inst.can_interface"],
+      can_interface: { name: "left_arm", bitrate: 1000000, data_bitrate: 5000000 },
+    },
+    {
+      label: "right arm and gripper",
+      set_arguments: ["right_arm_inst.can_interface", "right_gripper_inst.can_interface"],
+      can_interface: { name: "right_arm", bitrate: 1000000, data_bitrate: 5000000 },
+    },
+    {
+      label: "left wrist camera",
+      optional: true,
+      camera: { path: "/dev/openarm/left_wrist_cam" },
+    },
+    {
+      label: "right wrist camera",
+      optional: true,
+      camera: { path: "/dev/openarm/right_wrist_cam" },
+    },
+    {
+      label: "chest camera",
+      optional: true,
+      camera: { path: "/dev/openarm/chest_cam" },
+    },
+  ],
+}

@@ -1564,7 +1564,7 @@ class CombinationsTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[2]
         base = combinations.load_json5(root / ROBOT_FILES["botshare_sim"], "botshare_sim")
         self.assertEqual([deployment["source"]["name"] for deployment in base["deployments"] if "source" in deployment],
-                         ["robot_initializer", "botshare_mobile_base_backbone", "transform_server"])
+                         ["robot_initializer", "botshare_mobile_platform_backbone", "transform_server"])
         # One node of a stack is linked to drive_link as the writer of a base:
         # the stack's headset while the base runs no navigator, else its
         # navigator. The base has no commander axis of its own.

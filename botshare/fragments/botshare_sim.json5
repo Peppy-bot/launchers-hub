@@ -36,7 +36,7 @@
       ],
     },
     {
-      source: { name: "botshare_mobile_base_backbone", tag: "v1" },
+      source: { name: "botshare_mobile_platform_backbone", tag: "v1" },
       instances: [
         {
           instance_id: "backbone_inst",

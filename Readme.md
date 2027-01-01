@@ -288,7 +288,7 @@ The `botshare_sim` option of `botshare_simulation` starts `alpha` as
 `botshare_base`. Its chassis has two driven hub-motor wheels
 and four casters with a Gemini 336L depth camera at its front and the body of
 an RPLIDAR S3 lidar. It runs the initializer and its backbone,
-`botshare_mobile_base_backbone`. The backbone drives the wheels on the
+`botshare_mobile_platform_backbone`. The backbone drives the wheels on the
 simulation's `bases` slot. It uses the robot's tree of frames to place each
 `base_motion` goal and follows its writer on `drive_link` within Botshare's
 speed and acceleration limits. The stack's `robot_control` endpoint lists

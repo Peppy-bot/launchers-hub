@@ -168,10 +168,11 @@ and the objects of its planning scene, which a caller runs with the backbone's
 `execute_joint_path`. A v1 copy that selects it is refused. Each launcher binds
 the rig's chest camera to it whenever the copy selects `cameras` or
 `cameras_sim`; without a rig its map stays empty, and a plan keeps clear of the
-robot's own body and the planning scene's objects alone. Its clearance,
-`min_clearance_m`, stands at the backbone's `d_safe_m`, so the backbone's guard
-does not slow an arm on a planned path. The fragment states where each of its
-values comes from.
+robot's own body and the planning scene's objects alone. OpenArm sets
+`self_clearance_m` to the backbone's 20 mm `d_safe_m`, where the governor allows
+full closing speed. Its 20 mm `world_clearance_m` leaves room for tracking error
+in the [physical cube-to-bowl runs](https://github.com/Peppy-bot/launchers-hub/commit/31af3dad6dd8fb3cbd5857786cae3a9a5025550b).
+A request can set a world clearance for individual links through `link_clearances`.
 The planner's tools are listed under the robot's name on the `robot_control`
 endpoint with the prefix `planner.`:
 
@@ -191,7 +192,7 @@ Enactic's [arm wiring guide](https://docs.openarm.dev/1.0/hardware/wiring-and-ca
 (1.0 Wiring and Casing Guide) routes them. The cost: an obstacle the camera
 reads within 6 cm of the arm is not mapped, and one it reads through that band,
 up to `shadow_threshold_m` (0.1 m) behind the padded arm, has its cube cleared.
-The planning scene's objects are still avoided at `min_clearance_m`.
+The planner checks scene objects at each link's world clearance.
 
 Install [the camera udev rules](rules/99-openarm-cameras.rules), following their
 header, before selecting `cameras`. That option brings up both wrist cameras

@@ -241,7 +241,7 @@ peppy stack launch physical --with robot_control
 peppy stack join openarm:alpha --with openarm_v2,cameras,motion_planner
 ```
 
-The first is a simulated OpenArm under its browser panel: the robots' endpoint with the three rendered cameras behind it, and the fleet and the halt of the framework's. The second is a simulated SO-101, its arm and wrist camera on the robots' endpoint. The third is the same robot with the workflows' endpoint beside the other two, where a client checks a workflow and runs it on `alpha`. The fourth is the simulated botshare base, its moves, odometry, stop and depth camera on the robots' endpoint. The last two are the real robot, the robots' endpoint with the three physical cameras behind it, the fleet and the halt of the framework's endpoint, and the workflows' endpoint.
+The first is a simulated OpenArm under its browser panel: the robots' endpoint with the three rendered cameras behind it, and the fleet and the halt of the framework's. The second is a simulated SO-101, its arm and wrist camera on the robots' endpoint. The third is the same robot with the workflows' endpoint beside the other two, where a client checks a workflow and runs it on `alpha`. The fourth is the simulated Botshare Mobile Platform, its moves, odometry, stop and depth camera on the robots' endpoint. The last two are the real robot, the robots' endpoint with the three physical cameras behind it, the fleet and the halt of the framework's endpoint, and the workflows' endpoint.
 
 `peppy stack remove alpha` leaves the endpoints running. `peppy stack
 resolve` previews any of these without starting a

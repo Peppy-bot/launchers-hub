@@ -1,9 +1,7 @@
-// The simulated botshare base, botshare.ai's OpenAMRobot 2.0 base: the
-// initializer that joins the simulation as this robot, its backbone that
-// drives the base's two wheels, the server of its tree of frames, and the
-// robot's own axes, its rendered camera, its navigator, its swept lidar
-// and its room mapper. The simulation takes the backbone's wheel commands and
-// measures the wheels, on joint_link, on each simulation's bases slot.
+// The Botshare Mobile Platform runs an initializer, a backbone for its
+// two driven wheels and a transform server. Each copy can run a camera,
+// navigator, lidar and room mapper. The simulation takes the backbone's
+// wheel commands and measures the wheels on joint_link in its bases slot.
 //
 // base_motion's goals drive it, from the robots' MCP endpoint when the
 // launcher runs one. A person drives it by hand on drive_link through the
@@ -38,7 +36,7 @@
       ],
     },
     {
-      source: { name: "botshare_backbone", tag: "v1" },
+      source: { name: "botshare_mobile_base_backbone", tag: "v1" },
       instances: [
         {
           instance_id: "backbone_inst",
